@@ -8,7 +8,7 @@ import { compile } from './jass.mjs';
 export function transitGame(options) {
   const game = armyGame(options), { state, units, target } = game;
   const orders = [], work = { scans: 0, formations: 0 };
-  const unitOrders = [], guardChanges = [], returnJobs = [];
+  const unitOrders = [], guardChanges = [], returnJobs = [], assaults = [];
   const checkReturns = () => {
     const pending = returnJobs.splice(0);
     for (const unit of pending) state.RetreatHomeJob(unit);
@@ -22,6 +22,8 @@ export function transitGame(options) {
     unit_rescueing: new Set(), unit_harassing: new Set(), unit_zepplin_move: new Set(),
     unit_buying_item: new Set(), unit_buying_merc: new Set(), unit_buying_tavern: new Set(),
     RETREAT_HOME: 2,
+    AddAssault: (count, id) => { assaults.push({ count, id }); return true; },
+    CreateDebugTag() {},
     GetUnitTypeId: u => u?.removed ? 0 : 1,
     RemoveGuardPosition(unit) { unit.guardRemoved = true; guardChanges.push({ unit, action: 'remove' }); },
     RecycleGuardPosition(unit) { unit.guardRemoved = false; guardChanges.push({ unit, action: 'restore' }); },
@@ -72,7 +74,7 @@ export function transitGame(options) {
   const common = readFileSync(new URL('../../common.eai', import.meta.url), 'utf8')
     .replace(/#INCLUDETABLE[^\n]+StandardUnits.txt[^\n]*\n[\s\S]*?#ENDINCLUDE/g, '');
   const context = vm.createContext(state);
-  for (const name of ['CopyGroup', 'DistanceBetweenPoints_dk', 'IsStandardUnit', 'IsUnitBuying', 'LinearInterpolation', 'ApplyFleeStrengthModifier', 'AttackTransitIntrusion',
+  for (const name of ['CopyGroup', 'DistanceBetweenPoints_dk', 'IsStandardUnit', 'IsUnitBuying', 'IsRetreatingAM', 'RequestAssaultAM', 'LinearInterpolation', 'ApplyFleeStrengthModifier', 'AttackTransitIntrusion',
     'CommonSleepUntilTargetDeadAM', 'SleepUntilAtGoalAM', 'SleepUntilTownDefended', 'QueueAttackMoveXY',
     'HealArmy', 'universal_attack_sequence']) {
     vm.runInContext(compile(common, name), context);
@@ -81,9 +83,11 @@ export function transitGame(options) {
     vm.runInContext(compile(readFileSync(new URL('../../Jobs/RETREAT_CONTROL.eai', import.meta.url), 'utf8'), name), context);
   }
   vm.runInContext(compile(readFileSync(new URL('../../Jobs/RETREAT_HOME.eai', import.meta.url), 'utf8'), 'RetreatHomeJob'), context);
+  vm.runInContext(compile(readFileSync(new URL('../../Jobs/RESET_GUARD_POSITION.eai', import.meta.url), 'utf8'), 'ResetGuardPositionJob'), context);
+  vm.runInContext(compile(readFileSync(new URL('../../Jobs/RESET_GUARD_POSITION_ONLY.eai', import.meta.url), 'utf8'), 'ResetGuardPositionOnlyJob'), context);
   vm.runInContext(compile(readFileSync(new URL('../../Jobs/MICRO_HERO.eai', import.meta.url), 'utf8'), 'GoHomeIfMainHero'), context);
   return {
-    ...game, orders, unitOrders, guardChanges, returnJobs, checkReturns, work,
+    ...game, orders, unitOrders, guardChanges, returnJobs, checkReturns, assaults, work,
     addEnemy: (changes = {}) => {
       const enemy = { x: 4500, y: 4000, owner: 1, alive: true, strength: 5, melee: true, ...changes };
       units.push(enemy);

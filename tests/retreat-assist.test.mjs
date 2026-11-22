@@ -365,6 +365,29 @@ describe('Uninterrupted retreat movement', () => {
 });
 
 describe('Guard ownership during retreat', () => {
+  for (const reset of ['ResetGuardPositionJob', 'ResetGuardPositionOnlyJob']) {
+    it('Given troops returning during town defense, when an older ' + reset + ' runs, then return control lasts until arrival', () => {
+      const game = transitGame();
+      game.state.town_threatened = true;
+      game.defendTown(() => { game.state.town_threatened = false; });
+      const unit = game.units[0];
+      game.guardChanges.length = 0;
+
+      game.state[reset](unit);
+
+      assert.equal(unit.guardRemoved, true);
+      assert.equal(game.state.unit_retreating.has(unit), true);
+      assert.deepEqual(game.guardChanges, []);
+      assert.deepEqual(game.assaults, []);
+
+      Object.assign(unit, { x: 100, y: 0 });
+      game.checkReturns();
+
+      assert.equal(unit.guardRemoved, false);
+      assert.equal(game.state.unit_retreating.has(unit), false);
+    });
+  }
+
   it('Given available field troops, when retreat begins, then guard control is removed before their move and reserved until arrival', () => {
     const game = transitGame();
     game.state.isfleeing = true;

@@ -19,6 +19,7 @@
 - Some natives behave differently in AI code so cannot be used e.g anything that spawns threads as AI only allowed a fixed number.
 - In timer/deadline polling loops, clamp every computed `Sleep` duration to at least 0.05 seconds, e.g. `Sleep(RMax(0.05, remaining))` or `Sleep(RMax(0.05, RMin(0.2, remaining)))`. A positive fractional remainder can round down without advancing game time, trapping the loop and freezing the entire game. Keep this minimum even on the final wait before a deadline; see `PathingSleep` in `common.eai`.
 - Update the CHANGELOG.md when changes are made but should be understandable to my users. Distinguish between internal, dev tools, installer and AI improvements for each change. And keep changes to AMAI code higher up the lists
+- Use groups for short term handling of units or knowing if a unit is in a group. They are not reliable long term if you need to traverse every unit as if first unit dies you can no longer iterate as FirstOfGroup returns null. Instead you have to use the the hashtables functions to track these.
 
 ## JASS runtime safety
 
