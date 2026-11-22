@@ -9,7 +9,7 @@
     real ally_strength_sum = 0
     boolean canflee = false
     group unit_retreating = CreateGroup()
-    hashtable retreat_moves = InitHashtable() // Per unit: distance, last retry/progress time, home X/Y, last progress time.
+    hashtable retreat_moves = InitHashtable() // Per unit: distance, last retry/progress time, home X/Y, last progress time, attack-move preference.
     boolean isfleeing = false
     unit attack_intrusion = null // Nearby enemy temporarily interrupting offensive travel.
     integer added_target_aggression = 0  // The current bonus aggression added to current attack specified in the profiles
@@ -30,18 +30,27 @@ function MoveRetreatUnitHome takes unit u returns nothing
   local integer key = GetHandleId(u)
   local integer order = GetUnitCurrentOrder(u)
   local real distance = DistanceBetweenPoints_dk(GetUnitLoc(u), captain_home)
+  local string home_order = "move"
+  local boolean ordered = HaveSavedReal(retreat_moves, key, 0)
+  local boolean stalled = false
   // Preserve harvesting and spell casts. The next queued check can move after a cast.
   if order != 0 and order != OrderId("attack") and order != OrderId("attackground") and order != OrderId("move") and order != OrderId("smart") and order != OrderId("patrol") and order != OrderId("stop") and order != OrderId("holdposition") then
     return
   endif
-  if HaveSavedReal(retreat_moves, key, 0) and distance < LoadReal(retreat_moves, key, 0) - 32 then
+  if ordered and distance < LoadReal(retreat_moves, key, 0) - 32 then
     call SaveReal(retreat_moves, key, 0, distance)
     call SaveReal(retreat_moves, key, 1, ai_time)
     call SaveReal(retreat_moves, key, 4, ai_time)
   endif
+  set stalled = ordered and ai_time - LoadReal(retreat_moves, key, 1) >= 8
+  if stalled then
+    call SaveBoolean(retreat_moves, key, 5, false)
+  elseif LoadBoolean(retreat_moves, key, 5) then
+    set home_order = "attack"
+  endif
   // Leave successful movement alone, allowing short pathing detours before a retry.
-  if order != OrderId("move") or not HaveSavedReal(retreat_moves, key, 0) or LoadReal(retreat_moves, key, 2) != GetLocationX(captain_home) or LoadReal(retreat_moves, key, 3) != GetLocationY(captain_home) or ai_time - LoadReal(retreat_moves, key, 1) >= 8 then
-    if IssuePointOrder(u, "move", GetLocationX(captain_home), GetLocationY(captain_home)) then
+  if order != OrderId(home_order) or not ordered or LoadReal(retreat_moves, key, 2) != GetLocationX(captain_home) or LoadReal(retreat_moves, key, 3) != GetLocationY(captain_home) or stalled then
+    if IssuePointOrder(u, home_order, GetLocationX(captain_home), GetLocationY(captain_home)) then
       call SaveReal(retreat_moves, key, 0, distance)
       call SaveReal(retreat_moves, key, 1, ai_time)
       call SaveReal(retreat_moves, key, 2, GetLocationX(captain_home))
@@ -50,12 +59,16 @@ function MoveRetreatUnitHome takes unit u returns nothing
   endif
 endfunction
 
-function AssistCaptainRetreat takes nothing returns nothing
+function AssistCaptainRetreat takes boolean fighting_retreat returns nothing
   local group g = null
   local unit u = null
   local integer order = 0
+  local real attack_move_chance = 0.0
   if teleporting or captain_home == null or player_defeated then
     return
+  endif
+  if fighting_retreat then
+    set attack_move_chance = LinearInterpolation(-15, 5, 0, 75, p_aggression[profile])
   endif
   set g = CreateGroup()
   call GroupEnumUnitsOfPlayer(g, ai_player, null)
@@ -71,6 +84,9 @@ function AssistCaptainRetreat takes nothing returns nothing
           call RemoveGuardPosition(u)
           call GroupAddUnit(unit_retreating, u)
           call SaveReal(retreat_moves, GetHandleId(u), 4, ai_time)
+          if attack_move_chance > 0 and GetRandomInt(0, 99) < attack_move_chance then
+            call SaveBoolean(retreat_moves, GetHandleId(u), 5, true)
+          endif
           call MoveRetreatUnitHome(u)
         endif
       endif
@@ -180,17 +196,19 @@ if not retreat_controlled then
   return
 endif
 
-if not isfleeing and canflee and (CaptainRetreating() or CaptainIsHome()) then
+if attack_running and not isfleeing and canflee and CaptainRetreating() then
   call Trace("RETREAT_CONTROL: Natural Flee !!!")
   set isfleeing = true
 endif
 
 if isfleeing or (town_threatened and town_threat_break) then
-  call AssistCaptainRetreat()
+  call AssistCaptainRetreat(isfleeing and not town_threatened and not go_home)
 endif
 
 if ((not attack_running and not isfleeing) or isfleeing or (town_threatened and town_threat_break) or player_defeated) then
-    set break_attack = attack_running
+    if attack_running then
+      set break_attack = true
+    endif
     call Trace("RETREAT: Pending End fleeing:" + B2S(isfleeing))
     if (CaptainIsHome()) or (not attack_running and not isfleeing) or player_defeated then
       call Trace("===Retreat control ended===")
@@ -289,6 +307,12 @@ if attack_running then
   endloop
   call DestroyGroup(g)
   set g = null
+
+  // The attack may have ended while the scan yielded.
+  if not attack_running then
+    call TQAddJob(2 * sleep_multiplier, RETREAT_CONTROL, 0)
+    return
+  endif
   
   // Ancient tree army bonuses
   if ancient_expanding and ancient_attack_running then 
@@ -319,9 +343,9 @@ if attack_running then
   if (CaptainInCombat(true) or transit_threat) and not desperation_assault and (enemy_strength_sum > ApplyFleeStrengthModifier(ally_strength_sum, true) or (transit_threat and enemy_strength_sum >= ally_strength_sum) or (town_threatened and town_threat_break and attack_running) or ally_strength_sum == 0) then
     call Trace("RETREAT_CONTROL: Flee!!!!")
     set break_attack = attack_running
-    call AssistCaptainRetreat()
-    call CaptainGoHome()
     set isfleeing = true
+    call AssistCaptainRetreat(not town_threatened and not go_home)
+    call CaptainGoHome()
   elseif CaptainInCombat(true) and not desperation_assault and (enemy_strength_sum > ApplyFleeStrengthModifier(ally_strength_sum, false) or (battle_radius == creep_battle_radius and enemy_strength_sum > ally_strength_sum )) then
     call Trace("RETREAT_CONTROL: Allowed to Flee")
     call SetGroupsFlee(true)

@@ -19,8 +19,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 - (devtools) An All tab combines initialization and every tier in one editable view for find/replace across the whole strategy. Edits stay synchronized with individual tabs; section headings are checked before switching or saving to prevent code being assigned to the wrong tier.
 - (devtools) Strategy Manager now shows the locked strategy or profile above each list, refreshing when locks, settings, races or versions change. Lists keep their selections, locking without a selection shows a prompt, and the window allows enough width to display the status and controls.
 
+### Changed
+
+- More aggressive AI profiles are more likely to use attack-move during combat retreats, letting troops fight on the way home. If they stop making progress, they switch to a direct move.
+
 ### Fixed
 
+- After a successful attack, the AI can start its next attack cycle from the field. It still checks for town threats, healing needs and commander orders between attacks.
 - Pathing stops when the AI is defeated and removes its active probe. Invulnerable pathing probes no longer trigger town intrusion responses or count as enemy armies, including when visible in debug mode.
 - Focus-fire kiting no longer detaches troops from native captain control or queues guard resets, avoiding temporary loss of the assault roster while units move away from melee enemies.
 - Battle focus fire uses fewer temporary groups, checks attackers in a single pass and issues individual orders in short batches. It preserves channeling and recovering units, stops overriding retreats, and keeps the caller's scan group intact when defending a town. Kiting now checks the pursuer's facing correctly.

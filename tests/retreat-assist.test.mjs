@@ -3,6 +3,19 @@ import { describe, it } from 'node:test';
 import { transitGame } from './helpers/transit-game.mjs';
 
 describe('Captain retreat assistance', () => {
+  it('Given a completed assault, when the captain reaches home with old flee permission, then field troops are not recalled', () => {
+    const game = transitGame();
+    game.state.attack_running = false;
+    game.state.canflee = true;
+    game.state.CaptainIsHome = () => true;
+
+    game.checkBattle();
+
+    assert.deepEqual(game.unitOrders, []);
+    assert.equal(game.state.isfleeing, false);
+    assert.equal(game.state.retreat_controlled, false);
+  });
+
   it('Given permission to flee, when the captain naturally retreats, then assistance does not form a new assault group', () => {
     const game = transitGame();
     game.state.canflee = true;
@@ -240,11 +253,63 @@ describe('Assisted healing and commander recalls', () => {
     game.state.retreat_controlled = false;
     game.state.CaptainGoHome = () => assert.ok(game.units.every(unit => unit.guardRemoved));
 
-    game.stopAttack();
+    game.runAttackCycle(() => { game.state.go_home = true; });
 
     assert.equal(game.returnJobs.length, 2);
     assert.equal(game.unitOrders.length, 2);
     assert.equal(game.state.go_home, false);
+  });
+});
+
+describe('Finishing an attack cycle', () => {
+  it('starts the next normal cycle from the field while the previous retreat check is still queued', () => {
+    const game = transitGame();
+    const completed = [];
+    game.state.canflee = true;
+    game.state.Sleep = () => assert.fail('An idle retreat check must not delay the next cycle');
+
+    game.runAttackCycle(() => {
+      completed.push('first attack');
+      game.state.attack_running = false;
+    });
+    game.runAttackCycle(() => { completed.push('next attack'); });
+
+    assert.deepEqual(completed, ['first attack', 'next attack']);
+    assert.equal(game.state.canflee, false);
+    assert.deepEqual(game.orders, []);
+    assert.deepEqual(game.unitOrders, []);
+  });
+
+  it('checks for town defense as soon as a winning attack finishes', () => {
+    const game = transitGame();
+    let defended = false;
+    game.state.Sleep = () => assert.fail('Town defense must not wait for an idle retreat check');
+    game.state.SleepUntilTownDefended = () => { defended = true; };
+
+    game.runAttackCycle(() => {
+      game.state.attack_running = false;
+      game.state.town_threatened = true;
+    });
+
+    assert.equal(defended, true);
+  });
+
+  it('waits for the retreat controller when the army is already retreating', () => {
+    const game = transitGame();
+    let waits = 0;
+    game.state.Sleep = () => {
+      waits++;
+      game.state.CaptainIsHome = () => true;
+      game.checkBattle();
+    };
+
+    game.runAttackCycle(() => {
+      game.state.attack_running = false;
+      game.state.isfleeing = true;
+    });
+
+    assert.equal(waits, 1);
+    assert.equal(game.state.isfleeing, false);
   });
 });
 
@@ -294,6 +359,25 @@ describe('Hero teleport retreat handoff', () => {
 });
 
 describe('Uninterrupted retreat movement', () => {
+  it('Given an aggressive profile, when troops attack-move home and then stall, they keep moving while making progress and fall back to move when stalled', () => {
+    const game = transitGame();
+    game.state.p_aggression[0] = 5;
+    game.state.isfleeing = true;
+    game.checkBattle();
+
+    assert.deepEqual(game.unitOrders.map(order => order.order), ['attack', 'attack']);
+    game.unitOrders.length = 0;
+    game.state.ai_time = 6;
+    for (const unit of game.units) unit.x -= 150;
+    game.checkBattle();
+    assert.deepEqual(game.unitOrders, []);
+
+    game.state.ai_time = 14;
+    game.checkBattle();
+
+    assert.deepEqual(game.unitOrders.map(order => order.order), ['move', 'move']);
+  });
+
   it('Given troops moving toward home, when repeated checks run over twenty seconds, then their move is never restarted', () => {
     const game = transitGame();
     game.state.isfleeing = true;

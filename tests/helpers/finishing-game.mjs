@@ -25,6 +25,7 @@ export function finishingGame() {
     GetRaceAggression: () => 0, R2I: Math.trunc, Min: Math.min,
     GetRandomReal: () => 0.9,
     ChooseAttackTarget: () => null,
+    Chat() {}, C_Mega: 0,
     AttackMoveKillAAM: target => { targets.push(target); game.attacks.push('player attack'); },
   });
   vm.runInContext(['GetTargetStrength', 'GetTowerFactor', 'ChooseFinishingTarget']

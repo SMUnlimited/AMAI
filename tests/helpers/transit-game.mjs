@@ -16,7 +16,11 @@ export function transitGame(options) {
   const enumerate = state.GroupEnumUnitsInRange;
   Object.assign(state, {
     ...hashtableNatives(), retreat_moves: new Map(), ai_time: 0,
+    LoadBoolean: (table, parent, child) => table.get(parent)?.get(child) ?? false,
+    SaveBoolean: hashtableNatives().SaveReal,
     attack_running: true, retreat_controlled: true,
+    go_home: false, profile: 0, p_aggression: [-15],
+    GetRandomInt: () => 50,
     canflee: false, player_defeated: false, ancient_expanding: false,
     teleporting: false, captain_home: state.home_location,
     unit_rescueing: new Set(), unit_harassing: new Set(), unit_zepplin_move: new Set(),
@@ -41,7 +45,7 @@ export function transitGame(options) {
     },
     ancient_attack_running: false, br_rush_attacked: false,
     battle_radius: 1500, creep_battle_radius: 750, RETREAT_CONTROL: 1,
-    PLAYER_NEUTRAL_AGGRESSIVE: 12, UNIT_TYPE_MELEE_ATTACKER: 'melee', UNIT_TYPE_RANGED_ATTACKER: 'ranged',
+    PLAYER_NEUTRAL_AGGRESSIVE: 12, UNIT_TYPE_HERO: 'hero', UNIT_TYPE_MELEE_ATTACKER: 'melee', UNIT_TYPE_RANGED_ATTACKER: 'ranged',
     UNIT_TYPE_ANCIENT: 'ancient', unit_retreating: new Set(), unit_healing: new Set(),
     last_major_hero_loc: state.Location(4000, 4000),
     enemy_loc: state.Location(0, 0), last_enemy_loc: state.Location(0, 0),
@@ -86,6 +90,16 @@ export function transitGame(options) {
   vm.runInContext(compile(readFileSync(new URL('../../Jobs/RESET_GUARD_POSITION.eai', import.meta.url), 'utf8'), 'ResetGuardPositionJob'), context);
   vm.runInContext(compile(readFileSync(new URL('../../Jobs/RESET_GUARD_POSITION_ONLY.eai', import.meta.url), 'utf8'), 'ResetGuardPositionOnlyJob'), context);
   vm.runInContext(compile(readFileSync(new URL('../../Jobs/MICRO_HERO.eai', import.meta.url), 'utf8'), 'GoHomeIfMainHero'), context);
+  function runAttackCycle(onAttack) {
+    Object.assign(state, {
+      hero_unit: [null, units[0]], current_expansion: null, take_exp: false,
+      ver_heroes: false, air_strength: 0,
+      difficulty: 2, EASY: 0, attack_reform_length: 10,
+      SetTargetHeroes() {}, GetOwnStrength: () => 20,
+      GetMajorHero: () => units[0], SingleMeleeAttackAM: onAttack,
+    });
+    state.universal_attack_sequence();
+  }
   return {
     ...game, orders, unitOrders, guardChanges, returnJobs, checkReturns, assaults, work,
     addEnemy: (changes = {}) => {
@@ -116,16 +130,6 @@ export function transitGame(options) {
       });
       state.HealArmy();
     },
-    stopAttack() {
-      Object.assign(state, {
-        hero_unit: [null, units[0]], current_expansion: null, take_exp: false,
-        ver_heroes: false, air_strength: 0,
-        difficulty: 2, EASY: 0, attack_reform_length: 10,
-        SetTargetHeroes() {}, GetOwnStrength: () => 20,
-        GetMajorHero: () => units[0],
-        SingleMeleeAttackAM() {}, go_home: true,
-      });
-      state.universal_attack_sequence();
-    },
+    runAttackCycle,
   };
 }

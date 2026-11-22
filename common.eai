@@ -15654,7 +15654,7 @@ function SleepUntilTownDefended takes integer ai_strength returns nothing
   local integer enemy_army = -1
   set own_strength = ai_strength
   call Trace("==Sleep Defend Town==" )
-  call AssistCaptainRetreat()
+  call AssistCaptainRetreat(false)
   if not CaptainIsHome() and not CaptainRetreating() then
       call CaptainGoHome()
    endif  
@@ -15677,7 +15677,7 @@ function SleepUntilTownDefended takes integer ai_strength returns nothing
       set defense_length_counter = 0
       //call FormGroupAM(0)
     endif
-    call AssistCaptainRetreat()
+    call AssistCaptainRetreat(false)
     if not CaptainIsHome() then
       call CaptainGoHome()
     endif  
@@ -15704,7 +15704,7 @@ function SleepUntilTownDefended takes integer ai_strength returns nothing
     //endif
     call StaggerSleep(sleep_multiplier, 0.5 * sleep_multiplier)
   endloop
-  call AssistCaptainRetreat()
+  call AssistCaptainRetreat(false)
   call CaptainGoHome()
   call Trace("==exit Sleep Defend Town==")
 endfunction
@@ -16357,7 +16357,7 @@ function HealArmy takes nothing returns nothing
     exitwhen player_defeated or town_threatened or ver_heroes == false
     set mass_healed = false
     call Trace("function HealArmy: Army is badly damaged and needs healing " + Real2Str(hs))
-    call AssistCaptainRetreat()
+    call AssistCaptainRetreat(false)
     if not CaptainIsHome() then
       call CaptainGoHome()
     endif
@@ -16431,7 +16431,6 @@ function universal_attack_sequence takes nothing returns nothing
   local integer ai_antiair_strength = 0
   local integer exp_strength = 0
   local integer exp_air_strength = 0
-  local integer defense_length_counter = attack_reform_length
 
   if hero_unit[1] == null and ver_heroes and not desperation_assault then
     call Sleep(sleep_multiplier)
@@ -16458,35 +16457,21 @@ function universal_attack_sequence takes nothing returns nothing
   set added_target_aggression = 0
   set added_racial_aggression = 0
 
-    //call TeleportCaptain(GetLocationX(home_location), GetLocationY(home_location))
-
   loop
     exitwhen not teleporting
     call CreateDebugTagLoc("Teleporting Home", 10, GetLocationX(home_location), GetLocationY(home_location), 1.00, 0.80)
     call Sleep(1)
   endloop
-  
-  
-
+  // A queued retreat check can outlive a completed attack. Wait only for an active retreat.
   loop
-    exitwhen not retreat_controlled
+    exitwhen not retreat_controlled or not isfleeing
     call CreateDebugTagLoc("Sleep until retreated", 10, GetLocationX(home_location), GetLocationY(home_location), 1.00, 0.80)
-    if retreat_controlled and isfleeing then
-      set defense_length_counter = defense_length_counter + 1
-      if defense_length_counter > attack_reform_length then
-        set defense_length_counter = 0
-        //call FormGroupAM(0)
-        //call TraceAll("Retreat FIX")
-        //call InitAssault()
-      endif
-      //if main_army >= 0
-      //if not CaptainAtGoal() then
-        //call CaptainAttack(GetLocationX(captain_home), GetLocationY(captain_home)) // Prevent fight and flight behaviour
-        //call TeleportCaptain(GetLocationX(captain_home), GetLocationY(captain_home)) // Prevent fight and flight behaviour
-      //endif
-    endif
-    call Sleep(1) // Retreat must have fully run its course, units are sent home via job
+    call Sleep(1)
   endloop
+  if not isfleeing and canflee then
+    set canflee = false
+    call SetGroupsFlee(false)
+  endif
 
   if town_threatened or TownThreatened() then // Attack has finished so any AMAI detections or hardcoded threat detections should be dealt with
     set break_attack = false
@@ -16498,7 +16483,7 @@ function universal_attack_sequence takes nothing returns nothing
 
   if go_home then
     call Trace("UNIVERSAL ATTACK: Going home" )
-    call AssistCaptainRetreat()
+    call AssistCaptainRetreat(false)
     call CaptainGoHome()
   endif
   set break_attack = false
