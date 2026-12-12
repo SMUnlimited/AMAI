@@ -84,7 +84,7 @@ export function pathingGame() {
   const context = vm.createContext(state);
   installPathing(state, context);
   for (const name of ['AddExpansion', 'AddWaterExpansion', 'CheckWaterExpansionPaths',
-    'add_exp', 'ChooseExpansion', 'IsWaterExpansion', 'PathingThread', 'PathingSleep',
+    'add_exp', 'HasExpansionGold', 'ChooseExpansion', 'IsWaterExpansion', 'PathingThread', 'PathingSleep',
     'GetLocationInDistanceFromLoc', 'GetLocationInDistanceFromBaseToLoc']) {
     vm.runInContext(compile(source, name), context);
   }
@@ -126,7 +126,7 @@ export function pathingGame() {
       try { state.PathingThread(); } catch (error) { if (error !== stopped) throw error; }
     },
     addWaterMine({ x = 2000, y = 0, gold = 10000, alive = true, creeps = [] } = {}) {
-      const mine = { x, y, gold, alive, creeps };
+      const mine = { id: 1, x, y, gold, alive, creeps };
       state.AddWaterExpansion(mine, Math.hypot(x, y));
       return mine;
     },

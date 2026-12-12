@@ -7,6 +7,7 @@ const common = readFileSync(new URL('../../common.eai', import.meta.url), 'utf8'
 // Run the production builder; selection and native scans are observable boundaries.
 export function expansionBuilderGame({ mines = 1, mineCount = 32 } = {}) {
   const choices = [];
+  const rebuildCounts = [];
   const builds = [];
   const scans = [];
   const sites = Array.from({ length: mineCount }, () => ({ taken: false }));
@@ -27,7 +28,7 @@ export function expansionBuilderGame({ mines = 1, mineCount = 32 } = {}) {
     GetGoldOwned: () => 10000, GetGold: () => 0, GetWood: () => 0,
     IsExpansionRebuildCoolingDown: mine => Boolean(mine.cooling),
     CheckExpansionTaken: mine => mine.taken,
-    ChooseExpansion() { choices.push(state.now); state.current_expansion = state.selection; },
+    ChooseExpansion() { choices.push(state.now); rebuildCounts.push(state.rebuild_exp_number); state.current_expansion = state.selection; },
     CheckExpansionRebuildAt(mine) { scans.push(mine); return mine === state.rebuildSite; },
     add_rebuild_exp() { state.rebuild_exp_number++; },
     IsWaterExpansion: () => false, CheckFastExpansion() {}, GetExpFoe: () => state.foe,
@@ -37,7 +38,7 @@ export function expansionBuilderGame({ mines = 1, mineCount = 32 } = {}) {
   };
   vm.runInContext(compile(common, 'ExpansionBuilder'), vm.createContext(state));
   return {
-    state, sites, choices, builds, scans,
+    state, sites, choices, rebuildCounts, builds, scans,
     checkExpansion: () => state.ExpansionBuilder(),
     advanceTo: seconds => { state.now = seconds; },
   };

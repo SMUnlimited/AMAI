@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Fixed
 
+- The AI skips depleted or removed gold mines when choosing an expansion and no longer reuses outdated rebuild sites after losing a target.
 - After a successful attack, the AI can start its next attack cycle from the field. It still checks for town threats, healing needs and commander orders between attacks.
 - Pathing stops when the AI is defeated and removes its active probe. Invulnerable pathing probes no longer trigger town intrusion responses or count as enemy armies, including when visible in debug mode.
 - Focus-fire kiting no longer detaches troops from native captain control or queues guard resets, avoiding temporary loss of the assault roster while units move away from melee enemies.

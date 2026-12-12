@@ -3,6 +3,20 @@ import { describe, it } from 'node:test';
 import { expansionBuilderGame } from './helpers/expansion-builder-game.mjs';
 
 describe('Expansion evaluation during a mine shortage', () => {
+  it('discards the previous rebuild list when the last mine is taken', () => {
+    const game = expansionBuilderGame({ mineCount: 1 });
+    game.state.current_expansion = game.state.rebuildSite = game.sites[0];
+    game.state.selection = game.sites[0];
+    game.checkExpansion();
+
+    game.sites[0].taken = true;
+    game.state.selection = null;
+    game.checkExpansion();
+
+    assert.deepEqual(game.rebuildCounts, [1, 0]);
+    assert.equal(game.state.current_expansion, null);
+  });
+
   it('waits 30 game seconds after finding no mine and clears the old creep request', () => {
     const game = expansionBuilderGame();
 

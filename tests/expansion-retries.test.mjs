@@ -23,7 +23,7 @@ const env = {
   tq_timer: null, debugging: 0, current_expansion: null, ai_player: 0, sleep_multiplier: 1,
   GetHandleId: u => u?.id ?? 0, GetOwningPlayer: u => u.owner, GetPlayerId: p => p,
   GetUnitState: (u, state) => u[state], UnitAlive: u => Boolean(u?.alive),
-  GetResourceAmount: u => u.gold,
+  GetUnitTypeId: u => u.id, GetResourceAmount: u => u.gold,
   TimerGetElapsed: () => env.now,
   GetTQLock() {}, ReleaseTQLock() {}, TQUpHeap() {}, Trace() {}, TraceAll() {},
   LoadBoolean: (t, p, c) => t.get(key(p, c)) ?? false,
@@ -38,7 +38,7 @@ const env = {
   FlushChildHashtable(t, p) { for (const k of t.keys()) if (k.startsWith(`${p}:`)) t.delete(k); },
 };
 const context = vm.createContext(env);
-for (const [source, name] of [[common, 'ExpansionAttemptStalled'], [common, 'TQAddJobEx'], [queueSource, 'TQHandleOnce'], [common, 'ConstructExpansion'], [common, 'CheckExpansionRebuildAt'], [doubles, 'PreferExpansionClaimant'], [build, 'BuildExpansionJob']]) {
+for (const [source, name] of [[common, 'ExpansionAttemptStalled'], [common, 'TQAddJobEx'], [queueSource, 'TQHandleOnce'], [common, 'ConstructExpansion'], [common, 'HasExpansionGold'], [common, 'CheckExpansionRebuildAt'], [doubles, 'PreferExpansionClaimant'], [build, 'BuildExpansionJob']]) {
   vm.runInContext(compile(source, name), context);
 }
 const worker = { id: 1, alive: true };

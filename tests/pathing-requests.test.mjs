@@ -380,6 +380,20 @@ describe('Tower rush background positioning', () => {
 });
 
 describe('Water mine land access', () => {
+  it('skips removed and dead deposits during ordinary and allied mine selection', () => {
+    const game = pathingGame();
+    const removed = game.addWaterMine();
+    const dead = game.addWaterMine();
+    removed.removed = true;
+    dead.alive = false;
+    game.state.TownCountDone = () => 2;
+    game.state.GetResourceAmount = () => assert.fail('Read gold from a lost mine');
+
+    const selected = game.chooseMine();
+
+    assert.equal(selected, null);
+  });
+
   it('Given a water mine whose land route opens, when the pathing thread rechecks it, then it becomes selectable without a Zeppelin and neutral checks continue', () => {
     const game = pathingGame();
     const creep = { alive: true };

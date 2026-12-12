@@ -7202,7 +7202,7 @@ function CheckExpansionTaken takes unit expa returns boolean
   local group g = null
   local unit u = null
   local unit claimant = null
-  if expa == null or not UnitAlive(expa) or GetResourceAmount(expa) <= 0 then
+  if expa == null or GetUnitTypeId(expa) == 0 or not UnitAlive(expa) or GetResourceAmount(expa) <= 0 then
     return true
   endif
   set claimant = GetExpansionMineClaimant(expa)
@@ -7869,13 +7869,13 @@ endfunction
 function IsExpansionRebuildCoolingDown takes unit exp_u returns boolean
   local integer i = 0
   local integer town_idx = 0
-  if exp_u == null or TimerGetElapsed(tq_timer) < LoadReal(expansion_retry_cooldowns, GetHandleId(exp_u), 0) then
+  if exp_u == null or GetUnitTypeId(exp_u) == 0 or not UnitAlive(exp_u) or TimerGetElapsed(tq_timer) < LoadReal(expansion_retry_cooldowns, GetHandleId(exp_u), 0) then
     return true
   endif
   loop
     exitwhen i >= own_town_num
     set town_idx = own_town[i]
-    if town_idx < town_num and town_destroyed_time[town_idx] > 0 and DistanceBetweenPoints_dk(GetUnitLoc(exp_u), town_loc[town_idx]) < expansion_taken_radius then
+    if town_idx >= 0 and town_idx < town_num and town_destroyed_time[town_idx] > 0 and town_loc[town_idx] != null and DistanceBetweenPoints_dk(GetUnitLoc(exp_u), town_loc[town_idx]) < expansion_taken_radius then
       if TimerGetElapsed(tq_timer) - town_destroyed_time[town_idx] < expansion_rebuild_delay or GetLocationNonCreepStrength(GetUnitX(exp_u), GetUnitY(exp_u), expansion_taken_radius) > 0 or GetLocationTowerStrength(GetUnitX(exp_u), GetUnitY(exp_u), expansion_taken_radius) > 0 then
         return true
       endif
@@ -7921,6 +7921,11 @@ function CheckExpansionRebuild takes nothing returns boolean
 endfunction
 
 //============================================================================
+// The expansion lists outlive the mines they reference.
+function HasExpansionGold takes unit mine, integer minimum returns boolean
+  return mine != null and GetUnitTypeId(mine) != 0 and UnitAlive(mine) and GetResourceAmount(mine) > minimum
+endfunction
+
 // Returns true if the given expansion unit appears to be a rebuild candidate
 // (no own town present, resource present and no nearby enemy creeps)
 function CheckExpansionRebuildAt takes unit exp_u returns boolean
@@ -7934,7 +7939,7 @@ function CheckExpansionRebuildAt takes unit exp_u returns boolean
   local real y = 0
   local real dx = 0
   local real dy = 0
-  if exp_u == null or not UnitAlive(exp_u) or GetResourceAmount(exp_u) <= 2 * GetUnitGoldCost2(racial_expansion) then
+  if not HasExpansionGold(exp_u, 2 * GetUnitGoldCost2(racial_expansion)) then
     return false
   endif
   set x = GetUnitX(exp_u)
@@ -7942,7 +7947,7 @@ function CheckExpansionRebuildAt takes unit exp_u returns boolean
   loop
     exitwhen i >= own_town_num
     set town_idx = own_town[i]
-    if town_idx < town_num and town_count[town_idx] == 0 and town_loc[town_idx] != null then
+    if town_idx >= 0 and town_idx < town_num and town_count[town_idx] == 0 and town_loc[town_idx] != null then
       set dx = x - GetLocationX(town_loc[town_idx])
       set dy = y - GetLocationY(town_loc[town_idx])
       if dx * dx + dy * dy < expansion_taken_radius * expansion_taken_radius then
@@ -8088,7 +8093,7 @@ function ChooseExpansion takes nothing returns nothing
   loop
     exitwhen i >= expansion_list_length
     // Normal new expansion candidate
-    if bad_expansion_flag[i] == 0 and GetResourceAmount(expansion_list[i]) > gold and not CheckExpansionTaken(expansion_list[i]) and not IsExpansionRebuildCoolingDown(expansion_list[i]) then
+    if bad_expansion_flag[i] == 0 and HasExpansionGold(expansion_list[i], gold) and not CheckExpansionTaken(expansion_list[i]) and not IsExpansionRebuildCoolingDown(expansion_list[i]) then
       call add_exp(expansion_list[i], expansion_dist[i], expansion_ancient[i], i, false)
     endif
     set i = i + 1
@@ -8098,7 +8103,7 @@ function ChooseExpansion takes nothing returns nothing
     loop
       exitwhen i >= water_expansion_list_length
       // water expansions: normal
-      if bad_water_expansion_flag[i] == 0 and GetResourceAmount(water_expansion_list[i]) > gold and not CheckExpansionTaken(water_expansion_list[i]) and not IsExpansionRebuildCoolingDown(water_expansion_list[i]) then
+      if bad_water_expansion_flag[i] == 0 and HasExpansionGold(water_expansion_list[i], gold) and not CheckExpansionTaken(water_expansion_list[i]) and not IsExpansionRebuildCoolingDown(water_expansion_list[i]) then
         call add_exp(water_expansion_list[i], water_expansion_dist[i] + 5120, null, i, true)
       endif
       set i = i + 1
@@ -8110,7 +8115,7 @@ function ChooseExpansion takes nothing returns nothing
     set i = 0
     loop
       exitwhen i >= expansion_list_length
-      if bad_expansion_flag[i] == 0 and GetResourceAmount(expansion_list[i]) > gold and not IsExpansionRebuildCoolingDown(expansion_list[i]) then
+      if bad_expansion_flag[i] == 0 and HasExpansionGold(expansion_list[i], gold) and not IsExpansionRebuildCoolingDown(expansion_list[i]) then
         set claimant = GetMineClaimant(expansion_list[i])
         if CanYieldAlliedMine(expansion_list[i], claimant) then
           call add_exp(expansion_list[i], expansion_dist[i], expansion_ancient[i], i, false)
@@ -8122,7 +8127,7 @@ function ChooseExpansion takes nothing returns nothing
       set i = 0
       loop
         exitwhen i >= water_expansion_list_length
-        if bad_water_expansion_flag[i] == 0 and GetResourceAmount(water_expansion_list[i]) > gold and not IsExpansionRebuildCoolingDown(water_expansion_list[i]) then
+        if bad_water_expansion_flag[i] == 0 and HasExpansionGold(water_expansion_list[i], gold) and not IsExpansionRebuildCoolingDown(water_expansion_list[i]) then
           set claimant = GetMineClaimant(water_expansion_list[i])
           if CanYieldAlliedMine(water_expansion_list[i], claimant) then
             call add_exp(water_expansion_list[i], water_expansion_dist[i] + 5120, null, i, true)
@@ -13702,6 +13707,8 @@ if not first_expansion_chosen then
   call Trace("ExpansionBuilder: Expansions not evaluated yet")
   return
 endif
+// Only score rebuild sites found during this evaluation.
+set rebuild_exp_number = 0
 if current_expansion != null and IsExpansionRebuildCoolingDown(current_expansion) then
   set current_expansion = null
 endif
@@ -13746,7 +13753,6 @@ if minetimeready then
 endif
   
   set rebi = 0
-  set rebuild_exp_number = 0
   loop
     exitwhen rebi >= expansion_list_length
     if bad_expansion_flag[rebi] == 0 and CheckExpansionRebuildAt(expansion_list[rebi]) then
