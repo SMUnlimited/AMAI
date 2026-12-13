@@ -13,7 +13,7 @@ describe('Ancient expansion progress', () => {
     assert.equal(game.state.ancient_expanding, false);
     assert.equal(game.state.ancient_exp_wisp, null);
     assert.ok(game.orders.some(o => o.unit === game.wisp && o.order === 'stop'));
-    assert.equal(game.state.expansion_retry_cooldowns.get('2:0'), 180);
+    assert.equal(game.cooldownUntil(), 180);
     assert.equal(game.jobs.length, 0);
   });
 
@@ -74,7 +74,7 @@ describe('Ancient expansion progress', () => {
 
     assert.equal(game.state.ancient_expanding, false);
     assert.equal(game.jobs.length, 0);
-    assert.equal(game.state.expansion_retry_cooldowns.get('2:0'), 180);
+    assert.equal(game.cooldownUntil(), 180);
   });
 
   it('Given a living wisp hidden inside its unfinished tree, when construction progresses, then its stationary position cannot trigger a timeout', () => {
@@ -135,7 +135,7 @@ describe('Ancient expansion progress', () => {
 
     assert.equal(game.state.ancient_expanding, false);
     assert.equal(game.state.ancient_exp_loc, null);
-    assert.equal(game.locations.size, 1); // Persistent home location.
+    game.assertNoLeaks(); // Persistent home location.
     assert.equal(game.state.expansion_retry_cooldowns.size, 0);
   });
 });
@@ -189,7 +189,7 @@ describe('Ancient expansion placement and cleanup', () => {
 
     assert.equal(game.state.ancient_expanding, false);
     assert.equal(game.state.current_expansion, null);
-    assert.equal(game.locations.size, 1);
+    game.assertNoLeaks();
     assert.equal(game.jobs.length, 0);
   });
 
@@ -393,7 +393,7 @@ describe('Ancient expansion completes normally', () => {
     assert.equal(game.state.ancient_expanding, false);
     assert.equal(game.state.ancient_attack_running, false);
     assert.ok(game.orders.some(o => o.unit === tree && o.order === 'entangle'));
-    assert.equal(game.locations.size, 1);
+    game.assertNoLeaks();
     assert.equal(game.state.expansion_retry_state.size, 0);
     assert.equal(game.state.expansion_retry_cooldowns.size, 0);
   });

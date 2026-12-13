@@ -16,8 +16,7 @@ describe('Early Ancient creep placement through the pathing thread', () => {
     assert.ok(game.probes.every(probe => probe.removed));
     assert.ok(camp.x - game.orders[0].x >= 600 && camp.x - game.orders[0].x < 705);
     assert.equal(game.orders[0].unit, game.worker);
-    assert.equal(game.groups.size, 0);
-    assert.equal(game.locations.size, 1);
+    game.assertNoLeaks();
   });
 
   it('Given a blocked camp before a reachable camp, when selecting a site, then a failed request does not prevent trying the later camp', () => {

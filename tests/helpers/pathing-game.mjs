@@ -1,38 +1,29 @@
 // Execute production requests, probe polling and mine promotion. Warcraft movement
 // is a native boundary; these scenarios supply movement and a game clock.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile, zeros } from './jass.mjs';
-import { groupNatives } from './warcraft-natives.mjs';
+import { loadAI } from './game.mjs';
+import { zeros } from './jass.mjs';
+import { gameClock, groupNatives, trackedLocations } from './warcraft-natives.mjs';
 
-const source = readFileSync(new URL('../../common.eai', import.meta.url), 'utf8');
-
-export function installPathing(state, context) {
+export function installPathing(state, { entries = [], files = [], jobGlobals, prepare } = {}) {
   Object.assign(state, {
     zeros,
-    player_defeated: false,
-    pathing_check_active: 0, pathing_check_next: 1, pathing_check_probe: null,
-    pathing_check_started: 0, pathing_check_progress: 0, pathing_check_x: 0, pathing_check_y: 0,
     PATHING_TYPE_WALKABILITY: 'walk', PATHING_TYPE_FLOATABILITY: 'float',
     PATHING_TYPE_AMPHIBIOUSPATHING: 'amphibious', PATHING_TYPE_FLYABILITY: 'fly',
   });
-  for (const [, name, value] of source.matchAll(/constant integer (PATHING_CHECK_\w+) = (-?\d+)/g)) state[name] = Number(value);
-  for (const [, name] of source.matchAll(/(?:integer|real|boolean) array (pathing_check_\w+)/g)) state[name] = zeros();
-  for (const name of ['RequestPathingCheck', 'RequestPathingProbe', 'RequestPathingPoint', 'GetPathingCheckResult',
-    'GetPathingCheckLocation', 'GetPathingProbeLocation', 'GetPathingProbeOrder', 'GetPathingCheckDistance',
-    'ReleasePathingCheck', 'ProcessPathingChecks']) {
-    vm.runInContext(compile(source, name), context);
-  }
+  const pathing = /^(?:PATHING_CHECK_|pathing_check_|water_pathing_|player_defeated$)/;
+  return loadAI(state, ['ProcessPathingChecks', ...entries], {
+    files, prepare, globalNames: name => pathing.test(name) || jobGlobals?.test(name),
+  });
 }
 
-export function pathingGame() {
-  const probes = [], locations = new Set(), groups = new Set(), neutralChecks = [], sleeps = [];
-  const location = (x, y) => { const l = { x, y }; locations.add(l); return l; };
-  const validLocation = l => { assert.ok(locations.has(l), 'Used a released location'); return l; };
+export function pathingGame({ entries = [], files, jobGlobals } = {}) {
+  const probes = [], groups = new Set(), neutralChecks = [], sleeps = [];
+  const { locations, natives, assertNoLeaks } = trackedLocations();
+  const location = natives.Location;
   const state = {
     now: 0, tq_timer: null, ai_player: 0, groundid: 1234, buy_distance: 200,
-    water_pathing_request: 0, water_pathing_cursor: 0, water_pathing_mine: null, water_pathing_next_time: 60,
+    water_pathing_next_time: 60,
     expansion_list: [], expansion_list_length: 0, expansion_dist: [], expansion_creeps: new Map(),
     water_expansion_list: [], water_expansion_list_length: 0, water_expansion_dist: [], water_expansion_creeps: new Map(),
     bad_expansion_flag: zeros(), bad_water_expansion_flag: zeros(), expansion_ancient: [],
@@ -46,13 +37,11 @@ export function pathingGame() {
     debugging: 0, sleep_multiplier: 1, NEUTRAL_COUNT: 4,
     NEUTRAL_HEALING_FOUNTAIN: 0, NEUTRAL_MANA_FOUNTAIN: 1, NEUTRAL_POWER_FOUNTAIN: 2, NEUTRAL_HEAL_WARD: 3,
     nearest_neutral: [{}, null, null, null],
-    TimerGetElapsed: () => state.now, ModuloInteger: (a, b) => a % b, SquareRoot: Math.sqrt,
-    Location: location, RMin: Math.min, RMax: Math.max, GetRandomReal: min => min,
-    GetLocationX: l => validLocation(l).x, GetLocationY: l => validLocation(l).y,
+    ModuloInteger: (a, b) => a % b, SquareRoot: Math.sqrt,
+    ...natives, GetRandomReal: min => min,
     GetUnitX: u => u?.x ?? 0, GetUnitY: u => u?.y ?? 0,
     GetUnitTypeId: u => u?.removed ? 0 : u?.id ?? 0,
     GetUnitLoc: u => location(u.x, u.y),
-    RemoveLocation(l) { if (l !== null) assert.ok(locations.delete(l), 'Released a location twice'); },
     UnitAlive: u => Boolean(u?.alive && !u.removed), GetResourceAmount: u => u.gold,
     CreatePathingUnitFull(_, owner, id, x, y) {
       const probe = { owner, id, x, y, alive: true, routeOpen: state.routeOpen ?? false };
@@ -81,16 +70,19 @@ export function pathingGame() {
     NeutralGuardedJob: i => neutralChecks.push({ kind: 'guards', i }),
     NeutralEnemyCheckJob: i => neutralChecks.push({ kind: 'enemies', i }),
   };
-  const context = vm.createContext(state);
-  installPathing(state, context);
-  for (const name of ['AddExpansion', 'AddWaterExpansion', 'CheckWaterExpansionPaths',
-    'add_exp', 'HasExpansionGold', 'ChooseExpansion', 'IsWaterExpansion', 'PathingThread', 'PathingSleep',
-    'GetLocationInDistanceFromLoc', 'GetLocationInDistanceFromBaseToLoc']) {
-    vm.runInContext(compile(source, name), context);
-  }
+  const tickClock = gameClock(state);
+  const ai = installPathing(state, {
+    files, jobGlobals,
+    entries: [
+      'RequestPathingCheck', 'RequestPathingProbe', 'RequestPathingPoint', 'GetPathingCheckResult',
+      'GetPathingCheckLocation', 'GetPathingProbeOrder', 'GetPathingCheckDistance', 'ReleasePathingCheck',
+      'AddWaterExpansion', 'CheckWaterExpansionPaths', 'ChooseExpansion', 'IsWaterExpansion', 'PathingThread',
+      'GetLocationInDistanceFromLoc', 'GetLocationInDistanceFromBaseToLoc', ...entries,
+    ],
+  });
 
-  function advance(seconds) {
-    state.now += seconds;
+  function advance(delay, resolution) {
+    const seconds = tickClock(delay, resolution);
     for (const u of probes.filter(u => state.UnitAlive(u))) {
       if (state.now >= u.expires) { u.alive = false; continue; }
       if (u.routeOpen && u.target) {
@@ -103,7 +95,11 @@ export function pathingGame() {
     state.onAdvance?.();
   }
   const game = {
-    state, probes, locations, groups, neutralChecks, sleeps, location, advance,
+    state, ai, probes, locations, groups, neutralChecks, sleeps, location, advance,
+    assertNoLeaks() {
+      assertNoLeaks(state.home_location);
+      assert.equal(groups.size, 0, 'Unreleased temporary groups');
+    },
     request(from = state.home_location, target = location(2000, 0), path = state.PATHING_TYPE_WALKABILITY) {
       return state.RequestPathingCheck(from, target, path);
     },
@@ -117,10 +113,7 @@ export function pathingGame() {
       const end = state.now + seconds, stopped = {};
       state.Sleep = state.StaggerSleep = seconds => {
         sleeps.push({ time: state.now, seconds, active: state.pathing_check_active });
-        // Exercise early wake-ups; this is a boundary model, not an engine clock implementation.
-        const elapsed = sleepResolution ? Math.floor(seconds / sleepResolution) * sleepResolution : seconds;
-        assert.ok(elapsed > 0, 'Pathing wait rounded down to zero without advancing game time');
-        advance(elapsed);
+        advance(seconds, sleepResolution);
         if (state.now > end) throw stopped;
       };
       try { state.PathingThread(); } catch (error) { if (error !== stopped) throw error; }
@@ -137,28 +130,24 @@ export function pathingGame() {
 }
 
 export function towerGame() {
-  const game = pathingGame(), jobs = [], distanceChecks = [];
+  const game = pathingGame({
+    entries: ['TowerRushCheck'], files: ['Jobs/TOWER_RUSH_CHECK.eai'],
+    jobGlobals: /^(tower_pathing_|tower_target_loc$|towerrush$|console_tr_command$|race_tower_alliancetarget$|enemy_point_[xy]$|tower_rush_power$)/,
+  });
+  const jobs = [], distanceChecks = [];
   const state = game.state;
   Object.assign(state, {
-    towerrush: false, player_defeated: false, tower_pathing_pending: false, tower_pathing_request: 0,
-    tower_pathing_distance: 0, tower_pathing_x: 0, tower_pathing_y: 0, tower_pathing_player: null,
-    tower_target_loc: null, toweringplayerloc: game.location(8000, 0), rushedplayer: 1,
-    towerrushsubloc: null, tower_rush_power: null, builder: [],
-    front_base_distance: 2000, racial_rushcreep: 7, enemy_point_x: 0, enemy_point_y: 0,
-    console_tr_command: false, game_is_ffa: false, race_towerrush_probability: 100,
-    race_tower_alliancetarget: false, RACE_NIGHTELF: 'elf', enemyRace: 'human',
+    toweringplayerloc: game.location(8000, 0), rushedplayer: 1,
+    towerrushsubloc: null, builder: [],
+    front_base_distance: 2000, racial_rushcreep: 7,
+    game_is_ffa: false, race_towerrush_probability: 100,
+    RACE_NIGHTELF: 'elf', enemyRace: 'human',
     TOWER_RUSH_CHECK: 1, TOWER_RUSH: 2, chat_towerrush: '', chat_no_orc: '', mapSize: 2,
     GetNearestEnemyDistance() { distanceChecks.push(state.now); return 8000; },
     GetPlayerRace: () => state.enemyRace, GetPlayerStructureCount: () => 4,
     GetRandomInt: () => 1, TQAddJob: (delay, job, par) => jobs.push({ delay, job, par }),
     DisplayToAllJobDebug() {}, UpdateRepairControl() {}, DisplayToAllies() {}, DisplayToObserversImportant() {},
   });
-  const context = vm.createContext(state);
-  vm.runInContext(compile(source, 'GetSubtractionLoc'), context);
-  const towers = readFileSync(new URL('../../Jobs/TOWER_RUSH_CHECK.eai', import.meta.url), 'utf8');
-  for (const name of ['StartTowerRush', 'ResetTowerRushCheck', 'PollTowerRushPathing', 'TowerRushCheck']) {
-    vm.runInContext(compile(towers, name), context);
-  }
   return {
     ...game, jobs, distanceChecks,
     checkRush() { jobs.length = 0; state.TowerRushCheck(); },

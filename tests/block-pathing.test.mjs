@@ -39,7 +39,7 @@ describe('Blockage probes through the pathing thread', () => {
     assert.equal(game.probes[1].issuedOrder, 'autoharvestlumber');
     assert.ok(game.probes.every(probe => probe.removed));
     assert.equal(game.state.blocking_path_request, 0);
-    assert.equal(game.locations.size, 1);
+    game.assertNoLeaks();
   });
 
   it('Given a tree search that finds no tree, when its result is consumed, then the job investigates structures at the final probe position', () => {

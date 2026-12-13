@@ -1,11 +1,7 @@
 // Execute production JASS; mocks cannot verify Warcraft captain control or pathing.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile } from './jass.mjs';
+import { loadAI } from './game.mjs';
 import { groupNatives, hashtableNatives } from './warcraft-natives.mjs';
-
-const root = new URL('../../', import.meta.url);
 
 export function undeadGame() {
   const statue = { x: 4000, y: 4000, owner: 0, strength: 1, mechanical: true, order: 'attack' };
@@ -64,14 +60,9 @@ export function undeadGame() {
     ModuloInteger: (a, b) => a % b, SquareRoot: Math.sqrt,
     IssuePointOrderLoc: (unit, order, location) => orders.push({ unit, order, x: location.x, y: location.y }),
   };
-  const context = vm.createContext(state);
-  for (const name of ['IsStandardUnit', 'IsUnitBuying', 'GetSubtractionLoc', 'GetSubtractionLoc_kd', 'GetLengthOfLoc', 'GetDivisionLoc', 'GetNormalisedLoc', 'GetMultipleLoc_d', 'GetSumLoc_kd', 'GetProjectedLoc']) {
-    vm.runInContext(compile(readFileSync(new URL('common.eai', root), 'utf8'), name), context);
-  }
-  for (const name of ['MoveRetreatUnitHome', 'AssistCaptainRetreat', 'RetreatControlJob']) {
-    vm.runInContext(compile(readFileSync(new URL('Jobs/RETREAT_CONTROL.eai', root), 'utf8'), name), context);
-  }
-  vm.runInContext(compile(readFileSync(new URL('Jobs/MICRO_UNITS.eai', root), 'utf8'), 'StatueControl'), context);
+  loadAI(state, ['RetreatControlJob', 'StatueControl'], {
+    files: ['Jobs/RETREAT_CONTROL.eai', 'Jobs/MICRO_UNITS.eai'],
+  });
   return {
     state, statue, hero, enemy, units, orders, locations,
     checkBattle: () => state.RetreatControlJob(),

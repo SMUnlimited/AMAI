@@ -2,15 +2,11 @@
 // foundation timing, blight and accepted orders require the in-game scenarios.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile, zeros } from './jass.mjs';
-import { groupNatives } from './warcraft-natives.mjs';
+import { zeros } from './jass.mjs';
+import { groupNatives, hashtableNatives } from './warcraft-natives.mjs';
 import { installPathing } from './pathing-game.mjs';
 
 const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
-const common = read('common.eai').replace(/#INCLUDETABLE[^\n]*\n[\s\S]*?#ENDINCLUDE/g, '');
-const tracking = read('Jobs/TOWN_TRACK.eai');
-const harvest = read('Jobs/HARVEST_CHECK.eai');
 const rows = read('REFORGED/StandardUnits.txt').trim().split(/\r?\n/).map(row => row.split('\t'));
 const names = {
   undead: ['NECROPOLIS_1', 'NECROPOLIS_2', 'NECROPOLIS_3', 'ZIGGURAT_1', 'ZIGGURAT_2', 'ACOLYTE', 'UNDEAD_MINE'],
@@ -54,6 +50,7 @@ export function townGame(race = 'undead') {
     gold_sum: array(), build_time_sum: array(), build_num: array(), prio_sum: array(),
     scans: { player: 0, range: 0 }, probeOffset: 500, randomValues: [],
     ...groupNatives(groups),
+    ...hashtableNatives(),
     Player: p => p, GetHandleId: u => u?.id ?? 0, GetOwningPlayer: u => u.owner,
     UnitAlive: u => Boolean(u?.alive), IsUnitHidden: u => u.hidden, IsUnitLoaded: u => u.loaded,
     GetUnitTypeId: u => u.type, IsUnitType: (u, kind) => Boolean(u[kind]),
@@ -77,15 +74,11 @@ export function townGame(race = 'undead') {
     BlockListCheck: qty => qty, Get_f_qty: () => 1, CheckNotBuiltFrom: () => true,
     GetBuildLock() {}, ReleaseBuildLock() {}, Trace() {}, CreateDebugTagLoc() {},
     TimerGetElapsed: () => state.ai_time * 5, Max: Math.max, Min: Math.min, Int2Str: String, R2I: Math.trunc,
-    BlzGroupAddGroupFast: (source, target) => source.forEach(u => target.add(u)),
     GroupEnumUnitsOfPlayer(g, owner) { state.scans.player++; units.filter(u => u.owner === owner).forEach(u => g.add(u)); },
     GroupEnumUnitsInRangeOfLoc(g, loc, radius) {
       state.scans.range++;
       units.filter(u => Math.hypot(u.x - loc.x, u.y - loc.y) <= radius).forEach(u => g.add(u));
     },
-    LoadInteger: (table, parent, child) => table.get(`${parent}:${child}`) ?? 0,
-    SaveInteger: (table, parent, child, value) => table.set(`${parent}:${child}`, value),
-    FlushChildHashtable(table, parent) { for (const key of table.keys()) if (key.startsWith(`${parent}:`)) table.delete(key); },
     GetSumLoc_dd: (a, b) => ({ x: a.x + b.x, y: a.y + b.y }),
     GetDivisionLoc_d: (a, n) => ({ x: a.x / n, y: a.y / n }),
     DistanceBetweenPoints: (a, b) => Math.hypot(a.x - b.x, a.y - b.y),
@@ -130,21 +123,17 @@ export function townGame(race = 'undead') {
   assert.ok(names[race].every(name => ids[name]), 'Unknown race fixture unit name: ' + names[race]);
   const [hall, hall2, hall3, farm, tower, worker, expansion] = names[race].map(name => ids[name]);
   Object.assign(state, { racial_hall: [0, hall, hall2, hall3], tiernum: 3, racial_peon: worker, racial_expansion: expansion });
-  const context = vm.createContext(state);
-  installPathing(state, context);
-  for (const name of [
-    'CopyGroup', 'GetTrackedTown', 'GetTrackedTownAtPoint', 'GetTrackedStructureTown', 'TrackedStructureDone',
-    'GetTrackedTownUnitCount', 'TrackedTownHasMine', 'TrackedTownHasHall', 'IsTrackedTownBuilder',
-    'GetUnitCountEx', 'isSameUpgradeLine', 'GetUnitCountAlt', 'TownCountEx', 'TownCount', 'TownCountDone', 'TownCountTown',
-    'SetBuildAllAMCore', 'SetBuildDependency', 'RefreshNeeded', 'SetBuildAllAM', 'SecondaryTownAM',
-    'DefendTownsEx', 'DefendTownsDone', 'DefendTownsCond', 'IsRacialHallId',
-    'AIGetProjectedLoc', 'GetTrackedTownBuilder', 'RefreshTrackedTownStructures', 'GetTrackedTownBuildLocation',
-    'StartTrackedTownBuilding', 'RefreshTrackedTownBuilders', 'StartUnitAM', 'UpgradeBuilding', 'HasExpanded',
-    'GetBaseBuildLocation', 'GetBuildLocation', 'BuildAtSpecialLoc', 'GetLumberLocationAtBase', 'BuildLumberMillAtBase',
-  ]) vm.runInContext(compile(common, name), context);
-  for (const name of ['IsConstructionOrder', 'IsReservedHarvestPeon']) vm.runInContext(compile(harvest, name), context);
-  vm.runInContext(compile(tracking, 'TrackTown'), context);
-  vm.runInContext(compile(read('races.eai'), 'KeepHarvestLocal'), context);
+  installPathing(state, {
+    files: ['Jobs/TOWN_TRACK.eai', 'Jobs/HARVEST_CHECK.eai', 'races.eai'],
+    // Keep the existing fixture's unit tables instead of expanding EJASS directives.
+    prepare: (source, name, file) => file === 'common.eai'
+      ? source.replace(/#INCLUDETABLE[^\n]*\n[\s\S]*?#ENDINCLUDE/g, '') : source,
+    entries: [
+      'TrackTown', 'TownCountEx', 'TownCountTown', 'StartUnitAM', 'SetBuildAllAMCore',
+      'GetLumberLocationAtBase', 'DefendTownsDone',
+      'UpgradeBuilding', 'RefreshTrackedTownBuilders', 'KeepHarvestLocal', 'IsReservedHarvestPeon',
+    ],
+  });
   Object.assign(state, { fixharvest: 0, front_base_distance: 1000 });
 
   function addUnit(type, changes = {}) {

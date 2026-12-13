@@ -1,7 +1,7 @@
 // Run production ghoul return jobs and allocation with Warcraft orders mocked.
 // Actual tree selection, pathing and acceptance of autoharvest need in-game checks.
 import { loadAI } from './game.mjs';
-import { groupNatives, unitNatives } from './warcraft-natives.mjs';
+import { groupNatives, hashtableNatives, unitNatives } from './warcraft-natives.mjs';
 
 export function ghoulGame() {
   const units = [], orders = [], jobs = [], groups = new Set();
@@ -21,11 +21,7 @@ export function ghoulGame() {
       state.DestroyGroup(g);
       return selected;
     },
-    LoadInteger: (table, parent, child) => table.get(`int:${parent}:${child}`) ?? 0,
-    SaveInteger: (table, parent, child, value) => table.set(`int:${parent}:${child}`, value),
-    LoadUnitHandle: (table, parent, child) => table.get(`unit:${parent}:${child}`) ?? null,
-    SaveUnitHandle: (table, parent, child, value) => table.set(`unit:${parent}:${child}`, value),
-    RemoveSavedHandle: (table, parent, child) => table.delete(`unit:${parent}:${child}`),
+    ...hashtableNatives(),
     IssueImmediateOrder(u, order) {
       orders.push({ unit: u, order });
       if (state.acceptsHarvest) u.order = 'harvest';

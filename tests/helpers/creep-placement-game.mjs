@@ -1,11 +1,8 @@
 // Execute the production early Ancient placement using the shared pathing queue.
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile } from './jass.mjs';
 import { pathingGame } from './pathing-game.mjs';
 
 export function creepPlacementGame() {
-  const game = pathingGame(), camps = [], mines = [], orders = [];
+  const game = pathingGame({ entries: ['BuildBRAtCreep'] }), camps = [], mines = [], orders = [];
   const worker = { id: 90, x: 0, y: 0, alive: true, order: 'harvest' };
   const state = game.state;
   const filter = (g, predicate) => { for (const u of g) if (!predicate(u)) g.delete(u); return g; };
@@ -28,11 +25,6 @@ export function creepPlacementGame() {
     CreateUnit: (owner, id, x, y) => ({ owner, id, x, y, alive: true }),
     IssuePointOrderByIdLoc: (u, id, l) => orders.push({ unit: u, id, x: l.x, y: l.y }),
   });
-  const source = readFileSync(new URL('../../common.eai', import.meta.url), 'utf8');
-  const context = vm.createContext(state);
-  for (const name of ['BuildBRAtCreep', 'GetBuildLocationAtPoint', 'GetBuildLocationInDistanceFromLoc_d']) {
-    vm.runInContext(compile(source, name), context);
-  }
   return {
     ...game, orders, worker,
     addCamp(properties = {}) {

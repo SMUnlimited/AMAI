@@ -13,7 +13,7 @@ describe('Harass recruitment', () => {
 
     game.start();
 
-    assert.equal(game.get('START_STRENGTH'), 2);
+    assert.equal(game.startingStrength(), 2);
     assert.ok(game.state.unit_harassing.has(available));
     assert.equal(game.jobs.length, 1);
     assert.equal(game.groups.size, 0);
@@ -28,7 +28,7 @@ describe('Harass recruitment', () => {
     game.start();
 
     assert.equal(game.state.unit_harassing.size, 10);
-    assert.equal(game.get('START_STRENGTH'), 20);
+    assert.equal(game.startingStrength(), 20);
   });
 
   it('Given more than twelve available troops, recruitment respects the group limit', () => {
@@ -40,7 +40,7 @@ describe('Harass recruitment', () => {
     game.start();
 
     assert.equal(game.state.unit_harassing.size, 12);
-    assert.equal(game.get('START_STRENGTH'), 24);
+    assert.equal(game.startingStrength(), 24);
     assert.equal(game.strength(), 24);
   });
 
@@ -77,11 +77,11 @@ describe('Harass lifecycle', () => {
     game.addUnit(1);
     game.request(1, 1);
     game.start();
-    game.set('STATE_RETREAT', 1);
+    game.requestRetreat();
 
     game.checkHarass();
-    assert.equal(game.get('STATE_ATTACKING'), false);
-    assert.equal(game.get('STATE_RETREAT'), 2);
+    assert.equal(game.isAttacking(), false);
+    assert.equal(game.retreatState(), 2);
     game.start();
 
     assert.equal(game.jobs.length, 2);
@@ -110,8 +110,8 @@ describe('Harass lifecycle', () => {
     game.addUnit(1);
     game.request(1, 1);
     game.start();
-    game.set('STATE_RETREAT', 1);
-    game.set('STATE_ATTACKING', false);
+    game.requestRetreat();
+    game.stopAttacking();
 
     game.start();
 

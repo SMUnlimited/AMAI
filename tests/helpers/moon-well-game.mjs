@@ -1,9 +1,5 @@
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile } from './jass.mjs';
+import { loadAI } from './game.mjs';
 import { groupNatives } from './warcraft-natives.mjs';
-
-const source = readFileSync(new URL('../../Jobs/MOON_WELL_CONTROL.eai', import.meta.url), 'utf8');
 
 export function moonWellGame() {
   const wells = [];
@@ -30,7 +26,7 @@ export function moonWellGame() {
     IssuePointOrder: (unit, order, x, y) => orders.push({ unit, order, x, y }),
     TQAddUnitJob: (delay, job, threshold, unit) => jobs.push({ delay, job, threshold, unit }),
   };
-  vm.runInContext(['GetMoonWell', 'HeadtoMoonWell', 'MoonWellJob'].map(n => compile(source, n)).join('\n'), vm.createContext(state));
+  loadAI(state, ['MoonWellJob'], { files: ['Jobs/MOON_WELL_CONTROL.eai'] });
   return {
     orders, jobs,
     addWell(x, properties = {}) {

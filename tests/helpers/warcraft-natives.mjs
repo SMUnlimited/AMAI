@@ -36,17 +36,68 @@ export function groupNatives(activeGroups) {
   };
 }
 
-// Object keys stand in for native handle IDs; each game gets fresh tables.
+// Each parent/child pair can hold different types independently, including zero.
 export function hashtableNatives() {
+  function save(table, parent, child, type, value) {
+    if (!table.has(parent)) table.set(parent, new Map());
+    const row = table.get(parent);
+    if (!row.has(child)) row.set(child, {});
+    row.get(child)[type] = value;
+  }
+  const cell = (table, parent, child) => table.get(parent)?.get(child);
   return {
     GetHandleId: handle => handle,
-    HaveSavedReal: (table, parent, child) => table.get(parent)?.has(child) ?? false,
-    LoadReal: (table, parent, child) => table.get(parent)?.get(child) ?? 0,
-    SaveReal(table, parent, child, value) {
-      if (!table.has(parent)) table.set(parent, new Map());
-      table.get(parent).set(child, value);
-    },
+    HaveSavedReal: (...keys) => cell(...keys)?.real !== undefined,
+    LoadReal: (...keys) => cell(...keys)?.real ?? 0,
+    LoadInteger: (...keys) => cell(...keys)?.integer ?? 0,
+    LoadBoolean: (...keys) => cell(...keys)?.boolean ?? false,
+    LoadUnitHandle: (...keys) => cell(...keys)?.unit ?? null,
+    SaveReal: (t, p, c, v) => save(t, p, c, 'real', v),
+    SaveInteger: (t, p, c, v) => save(t, p, c, 'integer', v),
+    SaveBoolean: (t, p, c, v) => save(t, p, c, 'boolean', v),
+    SaveUnitHandle(t, p, c, unit) { save(t, p, c, 'unit', unit); return true; },
+    RemoveSavedHandle(t, p, c) { delete cell(t, p, c)?.unit; },
     FlushChildHashtable: (table, parent) => table.delete(parent),
     FlushParentHashtable: table => table.clear(),
+  };
+}
+
+// Track locations allocated by the game separately from persistent fixture data.
+export function trackedLocations() {
+  const locations = new Set();
+  function validLocation(l) {
+    if (!locations.has(l)) throw new Error('Missing or released location');
+    return l;
+  }
+  const natives = {
+    Location(x, y) {
+      const point = { x, y };
+      locations.add(point);
+      return point;
+    },
+    GetLocationX: l => validLocation(l).x,
+    GetLocationY: l => validLocation(l).y,
+    RemoveLocation(l) {
+      if (l !== null) locations.delete(validLocation(l));
+    },
+  };
+  function assertNoLeaks(...retained) {
+    for (const l of retained) validLocation(l);
+    if (locations.size !== new Set(retained).size) throw new Error('Unreleased temporary location');
+  }
+  return { locations, natives, validLocation, assertNoLeaks };
+}
+
+// A single elapsed-time timer. Movement, AI ticks and wake-up actions belong to the scenario.
+export function gameClock(state) {
+  state.now ??= 0;
+  state.TimerGetElapsed = () => state.now;
+  return function advance(seconds, resolution = 0) {
+    const elapsed = resolution ? Math.floor(seconds / resolution) * resolution : seconds;
+    if (!Number.isFinite(elapsed) || !(state.now + elapsed > state.now)) {
+      throw new Error('Wait did not advance game time');
+    }
+    state.now += elapsed;
+    return elapsed;
   };
 }

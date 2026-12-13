@@ -1,18 +1,13 @@
 // Track location ownership while running production attack and army tracking code.
 // Invalid handle reads fail here; this does not model Warcraft access violations.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile } from './jass.mjs';
-import { groupNatives } from './warcraft-natives.mjs';
+import { loadAI } from './game.mjs';
+import { groupNatives, trackedLocations } from './warcraft-natives.mjs';
 
-const read = file => readFileSync(new URL('../../' + file, import.meta.url), 'utf8');
-const common = read('common.eai');
-
-export function armyGame({ expansion = false } = {}) {
-  const locations = new Set(), groups = new Set();
-  const location = (x, y) => { const l = { x, y }; locations.add(l); return l; };
-  const valid = l => { assert.ok(locations.has(l), 'Read a missing or destroyed location'); return l; };
+export function armyGame({ expansion = false } = {}, { files = [], entries = [], prepare } = {}) {
+  const groups = new Set();
+  const { locations, natives, validLocation: valid } = trackedLocations();
+  const location = natives.Location;
   const units = [
     { x: 4000, y: 4000, owner: 0, alive: true, strength: 10 },
     { x: 4100, y: 4000, owner: 0, alive: true, strength: 10 },
@@ -32,8 +27,7 @@ export function armyGame({ expansion = false } = {}) {
     c_ally_total: 0, amaiCache: null, ALLIANCE_TARGET: 0, lastcaptainx: 0, lastcaptainy: 0,
     full_threat_distance: 1000, no_threat_distance: 6000,
     ...groupNatives(groups),
-    Location: location, GetLocationX: l => valid(l).x, GetLocationY: l => valid(l).y,
-    RemoveLocation(l) { if (l !== null) { valid(l); locations.delete(l); } },
+    ...natives,
     GetUnitX: u => { assert.ok(u); return u.x; }, GetUnitY: u => { assert.ok(u); return u.y; },
     GetUnitLoc: u => { assert.ok(u); return location(u.x, u.y); },
     GetUnitAbilityLevel: (u, ability) => u.abilities?.[ability] ?? 0,
@@ -53,17 +47,9 @@ export function armyGame({ expansion = false } = {}) {
     Sleep() {}, ModuloInteger: (a, b) => a % b,
     I2R: Number, R2I: Math.trunc, RAbs: Math.abs, Max: Math.max, RMax: Math.max, SquareRoot: Math.sqrt,
   };
-  const context = vm.createContext(state);
-  for (const name of [
-    'GetLengthOfLoc', 'GetLengthOfLoc_d', 'GetSubtractionLoc', 'GetSubtractionLoc_dd',
-    'GetSubtractionLoc_kd', 'GetSubtractionLoc_dk', 'GetSumLoc_kd', 'GetMultipleLoc',
-    'GetMultipleLoc_d', 'GetDivisionLoc', 'GetNormalisedLoc', 'GetProjectedLoc',
-    'DistanceBetweenPoints', 'DistanceBetweenPoints_dd', 'DistanceBetweenPoints_kd',
-    'AttackTransitIntrusion', 'CommonSleepUntilTargetDeadAM',
-  ]) vm.runInContext(compile(common, name), context);
-  for (const name of ['IsArmyUnit', 'TrackArmy']) {
-    vm.runInContext(compile(read('Jobs/ARMY_TRACK.eai'), name), context);
-  }
+  loadAI(state, ['CommonSleepUntilTargetDeadAM', 'TrackArmy', ...entries], {
+    files: ['Jobs/ARMY_TRACK.eai', ...files], prepare,
+  });
   return {
     state, units, target, locations,
     attack: () => state.CommonSleepUntilTargetDeadAM(target, false, false, false),

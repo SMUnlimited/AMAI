@@ -343,7 +343,7 @@ describe('Tower rush background positioning', () => {
     assert.equal(game.state.toweringplayerloc, null);
     assert.equal(game.state.tower_pathing_request, 0);
     assert.equal(game.jobs.length, 0);
-    assert.equal(game.locations.size, 1);
+    game.assertNoLeaks();
     assert.equal(game.probes[0].removed, true);
   });
 
@@ -415,8 +415,7 @@ describe('Water mine land access', () => {
     assert.deepEqual(game.state.expansion_creeps.get(0), [creep]);
     assert.ok(game.neutralChecks.some(check => check.kind === 'guards'));
     assert.ok(game.neutralChecks.filter(check => check.kind === 'enemies').length > 30);
-    assert.equal(game.groups.size, 0);
-    assert.equal(game.locations.size, 1);
+    game.assertNoLeaks();
   });
 
   it('Given a blocked water mine, when its route later opens, then a later sweep promotes it once', () => {

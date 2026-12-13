@@ -40,8 +40,10 @@ assert.equal(ai.callCount('CreateGroup'), 1);
 
 See `harvest-game.mjs` for loading job files. An explicit function on the state
 overrides a dependency. Use `ai.load(name)` to replace an override with production
-code. Keep helpers that need preprocessing or typed arithmetic on their existing
-compile path. The loader indexes raw sources and rejects ambiguous definitions.
+code. The loader indexes raw sources and rejects ambiguous definitions. The
+optional `prepare(source, name, file)` hook transforms an individual function
+before translation. See `town-game.mjs` for an example. Helpers that need full
+EJASS preprocessing or typed arithmetic still use their own compile path.
 
 The optional `version` setting selects ROC, TFT or REFORGED (default) headers.
 The loader checks argument counts and native availability when JASS reaches a
@@ -52,12 +54,39 @@ To see native usage, run the tests in one process from the repository root.
 You can replace the file list with a single test file.
 
 ```powershell
-node --import=./tests/helpers/report-natives.mjs --test --test-isolation=none --test-reporter=spec tests/*.test.mjs tests/build-recovery.mjs tests/repair-control.mjs
+node --test --import=./tests/helpers/report-natives.mjs --test-isolation=none --test-reporter=spec tests/*.test.mjs tests/build-recovery.mjs tests/repair-control.mjs
 ```
 
 The report counts calls from functions compiled by `loadAI`. It excludes direct
 JavaScript calls and helpers still using `compile` directly. A native listed as
 unreached may still be needed by another scenario.
+
+## Sharing game setup
+
+Use the `globalNames(name, file)` option to select declarations from the first
+`globals` or `#IFDEF GLOBAL` block in each source. For example, the following
+loads just the pathing queue and its constants.
+
+```js
+loadAI(state, ['ProcessPathingChecks'], {
+  globalNames: name => /^(pathing_check_|PATHING_CHECK_)/.test(name),
+});
+```
+
+Scenario values take precedence. The loader supports numeric, boolean and null
+literals, references to earlier values and fresh arrays sized from the target
+header. Supply runtime-created handles or computed initializers explicitly.
+
+The shared mocks in `helpers/warcraft-natives.mjs` cover several common cases.
+
+- Use `hashtableNatives()` with a fresh Map per table. Read saved values through
+  the matching native so tests stay independent of the storage layout.
+- `gameClock(state)` installs an elapsed-time timer and returns an advance
+  function. Pass a frame duration as the second argument to simulate early
+  wake-ups. A wait that leaves the clock unchanged fails immediately.
+- `trackedLocations()` checks reads and releases of allocated locations.
+  Pass any persistent locations to `assertNoLeaks` at the end of the scenario.
+  The pathing helper also checks for temporary groups.
 
 ## In-game checks
 

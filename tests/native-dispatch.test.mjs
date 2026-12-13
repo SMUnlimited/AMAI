@@ -15,6 +15,19 @@ describe('Blizzard declarations', () => {
 });
 
 describe('Production group copying', () => {
+  it('keeps a call counter installed before the first lazy compilation', () => {
+    const state = groupNatives();
+    loadAI(state, ['CopyGroup']);
+    const copy = state.CopyGroup;
+    let calls = 0;
+    state.CopyGroup = group => { calls++; return copy(group); };
+
+    state.CopyGroup(null);
+    state.CopyGroup(null);
+
+    assert.equal(calls, 2);
+  });
+
   it('can copy a null group with only the creation native available', () => {
     const state = { CreateGroup: () => new Set() };
     const ai = loadAI(state, ['CopyGroup']);

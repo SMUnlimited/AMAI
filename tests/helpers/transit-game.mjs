@@ -1,12 +1,22 @@
 // Run travel and retreat source together; native mocks record captain destinations.
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
 import { hashtableNatives } from './warcraft-natives.mjs';
 import { armyGame } from './army-game.mjs';
-import { compile } from './jass.mjs';
 
 export function transitGame(options) {
-  const game = armyGame(options), { state, units, target } = game;
+  const game = armyGame(options, {
+    files: [
+      'Jobs/RETREAT_CONTROL.eai', 'Jobs/RETREAT_HOME.eai', 'Jobs/RESET_GUARD_POSITION.eai',
+      'Jobs/RESET_GUARD_POSITION_ONLY.eai', 'Jobs/MICRO_HERO.eai',
+    ],
+    entries: [
+      'IsStandardUnit', 'IsUnitBuying', 'AttackTransitIntrusion', 'SleepUntilAtGoalAM', 'SleepUntilTownDefended',
+      'QueueAttackMoveXY', 'HealArmy', 'universal_attack_sequence', 'RetreatControlJob', 'RetreatHomeJob', 'GoHomeIfMainHero',
+      'ResetGuardPositionJob', 'ResetGuardPositionOnlyJob',
+    ],
+    prepare: (source, name, file) => file === 'common.eai'
+      ? source.replace(/#INCLUDETABLE[^\n]+StandardUnits.txt[^\n]*\n[\s\S]*?#ENDINCLUDE/g, '') : source,
+  });
+  const { state, units, target } = game;
   const orders = [], work = { scans: 0, formations: 0 };
   const unitOrders = [], guardChanges = [], returnJobs = [], assaults = [];
   const checkReturns = () => {
@@ -16,8 +26,6 @@ export function transitGame(options) {
   const enumerate = state.GroupEnumUnitsInRange;
   Object.assign(state, {
     ...hashtableNatives(), retreat_moves: new Map(), ai_time: 0,
-    LoadBoolean: (table, parent, child) => table.get(parent)?.get(child) ?? false,
-    SaveBoolean: hashtableNatives().SaveReal,
     attack_running: true, retreat_controlled: true,
     go_home: false, profile: 0, p_aggression: [-15],
     GetRandomInt: () => 50,
@@ -33,7 +41,6 @@ export function transitGame(options) {
     RecycleGuardPosition(unit) { unit.guardRemoved = false; guardChanges.push({ unit, action: 'restore' }); },
     TQAddUnitJob(delay, job, param, unit) { returnJobs.push(unit); return true; },
     IsUnitLoaded: u => Boolean(u.loaded), GetUnitCurrentOrder: u => u.order ?? 'attack',
-    BlzGroupAddGroupFast: (from, to) => { for (const u of from) to.add(u); },
     GroupEnumUnitsOfPlayer(g, player) {
       g.clear();
       units.filter(u => u.owner === player).forEach(u => g.add(u));
@@ -75,21 +82,6 @@ export function transitGame(options) {
     FromGroupAndGhoulsAM() {}, DoAttackJobs() {}, SleepInCombatAM() {}, QueueGetNextCommand() {},
     B2S: String, Real2Str: String,
   });
-  const common = readFileSync(new URL('../../common.eai', import.meta.url), 'utf8')
-    .replace(/#INCLUDETABLE[^\n]+StandardUnits.txt[^\n]*\n[\s\S]*?#ENDINCLUDE/g, '');
-  const context = vm.createContext(state);
-  for (const name of ['CopyGroup', 'DistanceBetweenPoints_dk', 'IsStandardUnit', 'IsUnitBuying', 'IsRetreatingAM', 'RequestAssaultAM', 'LinearInterpolation', 'ApplyFleeStrengthModifier', 'AttackTransitIntrusion',
-    'CommonSleepUntilTargetDeadAM', 'SleepUntilAtGoalAM', 'SleepUntilTownDefended', 'QueueAttackMoveXY',
-    'HealArmy', 'universal_attack_sequence']) {
-    vm.runInContext(compile(common, name), context);
-  }
-  for (const name of ['MoveRetreatUnitHome', 'AssistCaptainRetreat', 'RetreatControlJob']) {
-    vm.runInContext(compile(readFileSync(new URL('../../Jobs/RETREAT_CONTROL.eai', import.meta.url), 'utf8'), name), context);
-  }
-  vm.runInContext(compile(readFileSync(new URL('../../Jobs/RETREAT_HOME.eai', import.meta.url), 'utf8'), 'RetreatHomeJob'), context);
-  vm.runInContext(compile(readFileSync(new URL('../../Jobs/RESET_GUARD_POSITION.eai', import.meta.url), 'utf8'), 'ResetGuardPositionJob'), context);
-  vm.runInContext(compile(readFileSync(new URL('../../Jobs/RESET_GUARD_POSITION_ONLY.eai', import.meta.url), 'utf8'), 'ResetGuardPositionOnlyJob'), context);
-  vm.runInContext(compile(readFileSync(new URL('../../Jobs/MICRO_HERO.eai', import.meta.url), 'utf8'), 'GoHomeIfMainHero'), context);
   function runAttackCycle(onAttack) {
     Object.assign(state, {
       hero_unit: [null, units[0]], current_expansion: null, take_exp: false,

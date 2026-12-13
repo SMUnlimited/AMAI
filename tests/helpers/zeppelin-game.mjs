@@ -1,14 +1,6 @@
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile } from './jass.mjs';
+import { loadAI } from './game.mjs';
 import { groupNatives } from './warcraft-natives.mjs';
 
-const source = readFileSync(new URL('../../Jobs/ZEPPELIN_MOVE.eai', import.meta.url), 'utf8');
-const common = readFileSync(new URL('../../common.eai', import.meta.url), 'utf8');
-const follow = readFileSync(new URL('../../Jobs/ZEPPELIN_FOLLOW.eai', import.meta.url), 'utf8');
-const reset = readFileSync(new URL('../../Jobs/RESET_GUARD_POSITION.eai', import.meta.url), 'utf8');
-
-// Exercise the rescue job itself; Warcraft order acceptance and morph timing need an in-game check.
 export function zeppelinGame() {
   const passenger = { x: 4000, y: 0, life: 20, maxLife: 100, burrowed: false, order: 0 };
   const zeppelin = { x: 4000, y: 0, life: 100 };
@@ -73,15 +65,9 @@ export function zeppelinGame() {
       }
     },
   };
-  const context = vm.createContext(state);
-  for (const name of ['IsStandardUnit', 'IsUnitBuying', 'SelectByUnitStandard', 'SelectByUnitFree',
-    'HasTransportCargo', 'SelectEmptyTransports', 'GetNearestOfGroup', 'GetUnusedZeppelinNearUnit', 'BuildMovePeonZeppelin']) {
-    vm.runInContext(compile(common, name), context);
-  }
-  vm.runInContext(compile(follow, 'ZeppelinFollowJob'), context);
-  vm.runInContext(compile(reset, 'ResetGuardPositionJob'), context);
-  vm.runInContext(['GetZTargetLocation', 'AddZepFinishingJob', 'ZeppelinMoveJob']
-    .map(name => compile(source, name)).join('\n'), context);
+  loadAI(state, [
+    'GetUnusedZeppelinNearUnit', 'BuildMovePeonZeppelin', 'ZeppelinFollowJob', 'ResetGuardPositionJob', 'ZeppelinMoveJob',
+  ], { files: ['Jobs/ZEPPELIN_FOLLOW.eai', 'Jobs/RESET_GUARD_POSITION.eai', 'Jobs/ZEPPELIN_MOVE.eai'] });
   const group = new Set([zeppelin]);
   return { passenger, zeppelin, orders, jobs, state, units, recycled,
     rescue: () => state.ZeppelinMoveJob(state.ZTARGET_HOME, passenger, group),

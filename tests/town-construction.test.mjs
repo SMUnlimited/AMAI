@@ -438,7 +438,7 @@ describe('Building at tracked towns independently of Warcraft town numbering', (
     game.trackTowns();
 
     assert.equal(game.count(game.ids.hall), 0);
-    assert.equal(game.state.tracked_structures.has(`${hall.id}:1`), false);
+    assert.equal(game.state.tracked_structures.has(hall.id), false);
     assert.equal(game.groups.size, 0);
   });
 
