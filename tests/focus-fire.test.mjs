@@ -2,6 +2,105 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { focusFireGame } from './helpers/focus-fire-game.mjs';
 
+describe('Focus fire in mixed air and ground battles', () => {
+  it('Archers join gargoyles and air-only troops against flyers while ground-only ranged troops finish a weaker ground unit', () => {
+    const game = focusFireGame();
+    const gargoyle = game.addGargoyle();
+    const hippogryph = game.addArcher({ attacksGround: false, melee: true, ranged: false });
+    const archer = game.addArcher();
+    const groundOnly = game.addArcher({ attacksAir: false });
+    const grunt = game.addEnemy({ life: 5 });
+    game.addEnemy({ flying: true });
+    const flyer = game.addEnemy({ flying: true, life: 60, x: 400 });
+
+    game.checkBattle();
+
+    assert.deepEqual(game.orders, [
+      { unit: gargoyle, order: 'attack', target: flyer },
+      { unit: hippogryph, order: 'attack', target: flyer },
+      { unit: archer, order: 'attack', target: flyer },
+      { unit: groundOnly, order: 'attack', target: grunt },
+    ]);
+  });
+
+  it('An unfamiliar flying melee unit with both attacks closes on a flyer beyond melee range', () => {
+    const game = focusFireGame();
+    const attacker = game.addArcher({ flying: true, ranged: false, melee: true });
+    game.addEnemy({ life: 5 });
+    const flyer = game.addEnemy({ flying: true, x: 400 });
+
+    game.checkBattle();
+
+    assert.deepEqual(game.orders, [{ unit: attacker, order: 'attack', target: flyer }]);
+  });
+
+  it('Gargoyles still help finish a vulnerable hero before switching to flyers', () => {
+    const game = focusFireGame();
+    const gargoyle = game.addGargoyle();
+    const archer = game.addArcher();
+    const hero = game.addEnemy({ hero: true, life: 20 });
+    game.addEnemy({ flying: true });
+
+    game.checkBattle();
+
+    assert.deepEqual(game.orders, [
+      { unit: gargoyle, order: 'attack', target: hero },
+      { unit: archer, order: 'attack', target: hero },
+    ]);
+  });
+
+  it('A gargoyle attacks nearby ground troops when only distant flyers are visible', () => {
+    const game = focusFireGame();
+    const gargoyle = game.addGargoyle();
+    game.addArcher({ attacksGround: false });
+    game.addEnemy({ flying: true, x: 800 });
+    const grunt = game.addEnemy({ life: 10 });
+
+    game.checkBattle();
+
+    assert.deepEqual(game.orders, [{ unit: gargoyle, order: 'attack', target: grunt }]);
+  });
+
+  it('Ground troops exploit Ensnare even with a weaker ground target and another flyer nearby', () => {
+    const game = focusFireGame();
+    const grunt = game.addArcher({ ranged: false, melee: true, attacksAir: false });
+    const gargoyle = game.addGargoyle();
+    game.addEnemy({ life: 5 });
+    const trapped = game.addEnemy({ flying: true, buff: 'Bena' });
+    const flyer = game.addEnemy({ flying: true, life: 40 });
+
+    game.checkBattle();
+
+    assert.deepEqual(game.orders, [
+      { unit: gargoyle, order: 'attack', target: flyer },
+      { unit: grunt, order: 'attack', target: trapped },
+    ]);
+  });
+
+  it('Ground attackers stop receiving orders against a flyer when Web expires during selection', () => {
+    const game = focusFireGame();
+    for (let i = 0; i < 70; i++) game.addArcher({ attacksAir: false });
+    const trapped = game.addEnemy({ flying: true, buff: 'Bwea' });
+    game.state.onSleep = () => { trapped.buff = null; };
+
+    game.checkBattle();
+
+    assert.ok(game.sleeps.length > 0);
+    assert.deepEqual(game.orders, []);
+  });
+
+  it('Ground troops keep attacking ground units when the weakest enemy is airborne', () => {
+    const game = focusFireGame();
+    const grunt = game.addArcher({ attacksAir: false });
+    game.addEnemy({ flying: true, life: 10 });
+    const enemy = game.addEnemy();
+
+    game.checkBattle();
+
+    assert.deepEqual(game.orders, [{ unit: grunt, order: 'attack', target: enemy }]);
+  });
+});
+
 describe('Battle micro preserves captain control', () => {
   it('Given a wounded archer chased by melee, when kiting, then it moves away without leaving the captain or scheduling a guard reset', () => {
     const game = focusFireGame();

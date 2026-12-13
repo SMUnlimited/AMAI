@@ -18,6 +18,7 @@ export function focusFireGame() {
   const validUnit = unit => assert.ok(unit && !unit.removed, 'Read a missing unit');
   const state = {
     ai_player: 0, PLAYER_NEUTRAL_AGGRESSIVE: 12,
+    GARGOYLE: rawcode('ugar'), UNIT_TYPE_ATTACKS_GROUND: 'attacksGround',
     UNIT_TYPE_PEON: 'worker', UNIT_TYPE_STRUCTURE: 'structure', UNIT_TYPE_FLYING: 'flying',
     UNIT_TYPE_RANGED_ATTACKER: 'ranged', UNIT_TYPE_MELEE_ATTACKER: 'melee',
     UNIT_TYPE_ATTACKS_FLYING: 'attacksAir', UNIT_TYPE_HERO: 'hero', UNIT_TYPE_TOWNHALL: 'hall',
@@ -48,13 +49,14 @@ export function focusFireGame() {
     IsPlayerAlly: (a, b) => a === b || a === 2 || b === 2,
     IsPlayerEnemy: (a, b) => a !== b && (a === 1 || b === 1 || a === 12 || b === 12),
     UnitAlive: unit => Boolean(unit && !unit.removed && unit.life > 0),
-    GetUnitTypeId: unit => unit && !unit.removed ? 1 : 0,
+    GetUnitTypeId: unit => unit && !unit.removed ? unit.typeId : 0,
+    IsUnitIdType: (id, type) => type === 'flying' && (id === 2 || id === state.GARGOYLE),
     IsUnitType: (unit, type) => Boolean(unit[type]), IsUnitHidden: unit => unit.hidden,
     IsUnitLoaded: unit => unit.loaded, IsUnitVisible: unit => !unit.hidden,
     IsUnitInvisibleAM: unit => unit.invisible, IsUnitInvisible: unit => unit.windwalking,
     UnitIsSleeping: unit => unit.sleeping, GetUnitState: (unit, type) => unit[type],
     GetUnitCurrentOrder: unit => unit.order, OrderId: name => name,
-    GetUnitAbilityLevel: (unit, id) => unit.windwalk && id === rawcode('AOwk') ? 1 : 0,
+    GetUnitAbilityLevel: (unit, id) => (unit.windwalk && id === rawcode('AOwk')) || (unit.buff && id === rawcode(unit.buff)) ? 1 : 0,
     GetUnitX(unit) { validUnit(unit); return unit.x; },
     GetUnitY(unit) { validUnit(unit); return unit.y; },
     GetUnitFacing: unit => unit.facing, GetUnitMoveSpeed: unit => unit.speed,
@@ -119,11 +121,15 @@ export function focusFireGame() {
     state, units, orders, jobs, sleeps, groups, captain, guardChanges, assaults, persistentGroups,
     addArcher(changes = {}) {
       const unit = { owner: 0, x: 0, y: 0, life: 100, maxLife: 100,
+        typeId: changes.flying ? 2 : 1, attacksGround: true,
         ranged: true, melee: false, attacksAir: true, strength: 2,
         facing: 0, speed: 300, order: 'attack', ...changes };
       units.push(unit);
       if (unit.owner === 0) captain.add(unit);
       return unit;
+    },
+    addGargoyle() {
+      return this.addArcher({ typeId: state.GARGOYLE, flying: true, melee: true, ranged: false });
     },
     addEnemy(changes = {}) {
       return this.addArcher({ owner: 1, x: 100, facing: 180, ...changes });

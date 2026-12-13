@@ -1,6 +1,8 @@
 #IFDEF GLOBAL
   group windwalk_group = CreateGroup()
   group focus_fire_group = CreateGroup()
+  unit focus_air_target = null
+  unit focus_ground_target = null
   group micro_ranged_group = CreateGroup()
   group micro_enemymelee_group = CreateGroup()
   location last_major_hero_loc = Location(0,0)
@@ -105,10 +107,22 @@ function GroupMicroSystem takes group g, group meleeg, group focus_group returns
   set melee = null
 endfunction
 
-// One enumeration replaces repeated whole-group filters and temporary copies.
+// Ensnare and Web have separate air buffs. Also handle flyers already classified as ground.
+function IsGroundedFlyer takes unit target returns boolean
+  return GetUnitAbilityLevel(target, 'Bena') > 0 or GetUnitAbilityLevel(target, 'Bwea') > 0 or (not IsUnitType(target, UNIT_TYPE_FLYING) and IsUnitIdType(GetUnitTypeId(target), UNIT_TYPE_FLYING))
+endfunction
+
+function CanHitFocusTarget takes unit u, unit target returns boolean
+  if IsUnitType(target, UNIT_TYPE_FLYING) and not IsGroundedFlyer(target) then
+    return IsUnitType(u, UNIT_TYPE_ATTACKS_FLYING)
+  endif
+  return IsUnitType(u, UNIT_TYPE_ATTACKS_GROUND)
+endfunction
+
 function GetFocusFireUnits takes unit target returns group
   local group nearby = CreateGroup()
   local group selected = CreateGroup()
+  local boolean air_interceptor = false
   local unit u = null
   local real dx = 0
   local real dy = 0
@@ -119,11 +133,17 @@ function GetFocusFireUnits takes unit target returns group
     loop
       set u = FirstOfGroup(nearby)
       exitwhen u == null or not IsFocusFireTarget(target)
-      if CanFocusFireUnit(u) and not IsUnitInGroup(u, focus_fire_group) and (not IsUnitType(target, UNIT_TYPE_FLYING) or IsUnitType(u, UNIT_TYPE_ATTACKS_FLYING)) then
+      if CanFocusFireUnit(u) and not IsUnitInGroup(u, focus_fire_group) and CanHitFocusTarget(u, target) then
+        // Flying melee attackers need room to close on other flyers.
+        set air_interceptor = IsUnitType(u, UNIT_TYPE_ATTACKS_FLYING) and (IsUnitType(u, UNIT_TYPE_FLYING) or not IsUnitType(u, UNIT_TYPE_ATTACKS_GROUND))
         set dx = GetUnitX(u) - GetUnitX(target)
         set dy = GetUnitY(u) - GetUnitY(target)
         set distance = dx * dx + dy * dy
-        if (IsUnitType(u, UNIT_TYPE_RANGED_ATTACKER) and distance <= focus_fire_ranged_dist * focus_fire_ranged_dist) or (IsUnitType(u, UNIT_TYPE_MELEE_ATTACKER) and distance <= focus_fire_melee_dist * focus_fire_melee_dist) or ((GetUnitAbilityLevel(u, 'AOwk') > 0 or GetUnitAbilityLevel(u, 'ANwk') > 0) and distance <= normal_battle_radius * normal_battle_radius) then
+        if (air_interceptor or IsUnitType(u, UNIT_TYPE_RANGED_ATTACKER)) and distance <= focus_fire_ranged_dist * focus_fire_ranged_dist then
+          call GroupAddUnit(selected, u)
+        elseif IsUnitType(u, UNIT_TYPE_MELEE_ATTACKER) and distance <= focus_fire_melee_dist * focus_fire_melee_dist then
+          call GroupAddUnit(selected, u)
+        elseif (GetUnitAbilityLevel(u, 'AOwk') > 0 or GetUnitAbilityLevel(u, 'ANwk') > 0) and distance <= normal_battle_radius * normal_battle_radius then
           call GroupAddUnit(selected, u)
         endif
       endif
@@ -155,6 +175,12 @@ function FocusEnemyUnitsNearGroup takes group g returns unit
   local real range_strength = 0
   local integer i = 0
   local real unit_life = 0
+  local real air_health = 100000
+  local real ground_health = 100000
+  local real grounded_health = 100000
+  local unit grounded = null
+  set focus_air_target = null
+  set focus_ground_target = null
   call GroupClear(micro_ranged_group)
   call GroupClear(micro_enemymelee_group)
   loop
@@ -172,9 +198,27 @@ function FocusEnemyUnitsNearGroup takes group g returns unit
             set hero_min_health_unit = u
           endif
         else
-          if unit_life < min_health and not UnitIsSleeping(u) and (unit_life < GetUnitState(u, UNIT_STATE_MAX_LIFE) or IsUnitType(u, UNIT_TYPE_MELEE_ATTACKER) or IsUnitType(u, UNIT_TYPE_RANGED_ATTACKER) or IsUnitType(u, UNIT_TYPE_TOWNHALL)) then
-            set min_health = unit_life
-            set min_health_unit = u
+          if not UnitIsSleeping(u) then
+            if IsGroundedFlyer(u) then
+              if unit_life < grounded_health then
+                set grounded_health = unit_life
+                set grounded = u
+              endif
+            elseif unit_life < GetUnitState(u, UNIT_STATE_MAX_LIFE) or IsUnitType(u, UNIT_TYPE_MELEE_ATTACKER) or IsUnitType(u, UNIT_TYPE_RANGED_ATTACKER) or IsUnitType(u, UNIT_TYPE_TOWNHALL) then
+              if IsUnitType(u, UNIT_TYPE_FLYING) then
+                if unit_life < air_health then
+                  set air_health = unit_life
+                  set focus_air_target = u
+                endif
+              elseif unit_life < ground_health then
+                set ground_health = unit_life
+                set focus_ground_target = u
+              endif
+              if unit_life < min_health then
+                set min_health = unit_life
+                set min_health_unit = u
+              endif
+            endif
           endif
           if unit_life < disabled_min_health and GetUnitMoveSpeed(u) == 0 and not IsUnitType(u, UNIT_TYPE_STRUCTURE) and not UnitIsSleeping(u) then
             set disabled_min_health = unit_life
@@ -203,7 +247,9 @@ function FocusEnemyUnitsNearGroup takes group g returns unit
     set target = hero_min_health_unit
   else
     call SetTargetHeroes(false)
-    if disabled_min_health_unit != null then
+    if IsFocusFireTarget(grounded) and IsGroundedFlyer(grounded) then
+      set target = grounded
+    elseif disabled_min_health_unit != null then
       if min_health_unit != null and min_health * 3 < disabled_min_health then
         set target = min_health_unit
       else
@@ -220,12 +266,12 @@ function FocusEnemyUnitsNearGroup takes group g returns unit
   set min_health_unit = null
   set building_min_health_unit = null
   set disabled_min_health_unit = null
+  set grounded = null
   return target
 endfunction
 
 // Scans return before issuing orders, keeping the native order call chain shallow.
-function FocusBattleGroup takes group g returns nothing
-  local unit target = FocusEnemyUnitsNearGroup(g)
+function OrderFocusAttack takes unit target returns nothing
   local unit u = null
   local group selected = null
   local integer i = 0
@@ -241,7 +287,7 @@ function FocusBattleGroup takes group g returns nothing
   loop
     set u = FirstOfGroup(selected)
     exitwhen u == null or not IsFocusFireTarget(target) or IsRetreatingAM() or (not attack_running and not town_threatened)
-    if CanFocusFireUnit(u) and not IsUnitInGroup(u, focus_fire_group) then
+    if CanFocusFireUnit(u) and not IsUnitInGroup(u, focus_fire_group) and CanHitFocusTarget(u, target) then
       if GetOwningPlayer(target) != Player(PLAYER_NEUTRAL_AGGRESSIVE) and not IsUnitType(target, UNIT_TYPE_STRUCTURE) and (GetUnitAbilityLevel(u, 'AOwk') > 0 or GetUnitAbilityLevel(u, 'ANwk') > 0) and not IsUnitInvisible(u, Player(PLAYER_NEUTRAL_AGGRESSIVE)) then
         call IssueImmediateOrder(u, "windwalk")
       else
@@ -249,7 +295,7 @@ function FocusBattleGroup takes group g returns nothing
         if windwalk_attack then
           // Secure a return job before detaching; enqueueing can wait for the lock.
           if TQAddUnitJob(1.8, RESET_WINDWALKER, 0, u) then
-            if CanFocusFireUnit(u) and IsFocusFireTarget(target) and not IsRetreatingAM() and (attack_running or town_threatened) then
+            if CanFocusFireUnit(u) and IsFocusFireTarget(target) and CanHitFocusTarget(u, target) and not IsRetreatingAM() and (attack_running or town_threatened) then
               call GroupAddUnit(windwalk_group, u)
               call RemoveGuardPosition(u)
               call IssueTargetOrder(u, "attack", target)
@@ -272,6 +318,24 @@ function FocusBattleGroup takes group g returns nothing
   call DestroyGroup(selected)
   set selected = null
   set u = null
+  set target = null
+endfunction
+
+function FocusBattleGroup takes group g returns nothing
+  local unit target = FocusEnemyUnitsNearGroup(g)
+  if IsFocusFireTarget(target) and IsUnitType(target, UNIT_TYPE_HERO) then
+    call OrderFocusAttack(target)
+    call OrderFocusAttack(focus_air_target)
+  else
+    // Assign scarce anti-air attacks first. Only unassigned units join the ground attack.
+    call OrderFocusAttack(focus_air_target)
+    if target == focus_air_target then
+      set target = focus_ground_target
+    endif
+    call OrderFocusAttack(target)
+  endif
+  set focus_air_target = null
+  set focus_ground_target = null
   set target = null
 endfunction
 

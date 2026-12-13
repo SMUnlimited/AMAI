@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Changed
 
+- Ranged troops and other units that can attack air now prioritize nearby flyers during mixed battles. Ground troops prioritize flyers brought down by Ensnare or Web while they can reach them.
 - More aggressive AI profiles are more likely to use attack-move during combat retreats, letting troops fight on the way home. If they stop making progress, they switch to a direct move.
 
 ### Fixed
