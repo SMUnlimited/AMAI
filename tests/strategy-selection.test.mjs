@@ -3,6 +3,31 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { strategySelectionGame } from './helpers/strategy-selection-game.mjs';
 
+describe('Reforged Undead matchup ratings', () => {
+  it('Given six Orc Wind Riders, when strategies are rated, then both Gargoyle builds outrank Banshees and Fiends', () => {
+    const game = strategySelectionGame('REFORGED', 'Undead');
+    game.state.game_is_1on1 = true;
+    game.state.c_enemy[game.state.R_ORC] = 1;
+
+    game.rateAgainst({ air: 24, piercing: 24, lightarmor: 24 });
+
+    for (const name of ['GargGhouls', 'GargWyrm']) {
+      assert.ok(game.weight(name) > game.weight('Banshee'), name);
+      assert.ok(game.weight(name) > game.weight('Fiends'), name);
+    }
+  });
+
+  it('Given a Human army of Riflemen, when strategies are rated, then mass Destroyers rank below the generalist build', () => {
+    const game = strategySelectionGame('REFORGED', 'Undead');
+    game.state.game_is_1on1 = true;
+    game.state.c_enemy[game.state.R_HUMAN] = 1;
+
+    game.rateAgainst({ piercing: 24, mediumarmor: 24 });
+
+    assert.ok(game.weight('MassDestroyer') < game.weight('NormalUndead'));
+  });
+});
+
 for (const version of ['REFORGED', 'TFT', 'ROC']) {
   describe(version + ' strategy selection', () => {
     for (const race of ['Undead', 'Human', 'Orc', 'Elf']) {

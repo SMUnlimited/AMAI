@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Changed
 
+- Reforged Undead are more likely to switch to Gargoyle strategies against air armies and to siege strategies against tower-heavy opponents. They favor Destroyers against spellcasters and avoid air-heavy builds against massed piercing attackers. Several late-game builds now use a more balanced unit mix and leave more population space for support units. (Messi-818)
 - Ranged troops and other units that can attack air now prioritize nearby flyers during mixed battles. Ground troops prioritize flyers brought down by Ensnare or Web while they can reach them.
 - More aggressive AI profiles are more likely to use attack-move during combat retreats, letting troops fight on the way home. If they stop making progress, they switch to a direct move.
 
