@@ -172,7 +172,7 @@ describe('Job execution after removing the queue root', () => {
       calls++;
       assert.equal(queuedWorker, worker);
       assert.equal(queuedMine, mine);
-      assert.equal(game.state.expansion_job_pending.has('1:2'), false);
+      assert.equal(game.expansionPending(worker, mine), false);
       game.enqueue(1, game.state.BUILD_EXPANSION, worker, mine);
     };
     assert.equal(game.enqueue(0, game.state.BUILD_EXPANSION, worker, mine), true);
@@ -181,7 +181,7 @@ describe('Job execution after removing the queue root', () => {
 
     assert.equal(calls, 1);
     assert.equal(game.state.tq_length, 1);
-    assert.equal(game.state.expansion_job_pending.get('1:2'), true);
+    assert.equal(game.expansionPending(worker, mine), true);
   });
 });
 

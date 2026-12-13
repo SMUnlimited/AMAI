@@ -1,51 +1,36 @@
 // Execute preprocessed production source, with Warcraft counts, factories and resources mocked.
 // Integer assignments/returns truncate as in JASS. No combat, native targeting or pathing simulation.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
-import { compile, expression, zeros } from './jass.mjs';
+import { expandedSource } from './ejass.mjs';
+import { loadAI } from './game.mjs';
+import { expression, zeros } from './jass.mjs';
 
 const root = new URL('../../', import.meta.url);
 const cached = new Map();
 
 function load(version) {
   if (cached.has(version)) return cached.get(version);
-  const result = spawnSync('perl', ['ejass.pl', 'common.eai', version, 'VER:' + version], {
-    cwd: fileURLToPath(root), encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, LC_ALL: 'C', LC_CTYPE: 'C', LANG: 'C' },
-  });
-  assert.equal(result.error, undefined, 'Perl must run to test actual table-expanded source');
-  assert.equal(result.status, 0, result.stderr);
-  const source = result.stdout;
-  const globals = [...source.slice(source.indexOf('globals'), source.indexOf('endglobals'))
-    .matchAll(/^\s*(?:constant )?(\w+)\s+(array\s+)?(\w+)(?:\s*=\s*([^\r\n]+))?/gm)];
-  const types = new Map(globals.map(([, type, , name]) => [name, type]));
+  const common = expandedSource(version);
+  const types = new Map(common.globals.map(({ type, name }) => [name, type]));
   const names = [
-    'InitArrays', 'GetUnitCountEx', 'isSameUpgradeLine', 'GetUnitCountAlt',
-    'TownCountEx', 'TownCountDone', 'TownCount', 'TownCountTown', 'CanBuildUnit',
-    'SetBuildAllAMCore', 'SetBuildDependency', 'RefreshNeeded', 'SetBuildAllAM', 'BuildUnit',
-    'AddRefresh', 'RefreshAllNeeded', 'CheckNotBuiltFrom', 'StartUnitAM', 'SetBuildFree',
-    'OneBuildLoopAM', 'RefreshTrackedTownBuilders', 'BuildAdaptiveReinforcements', 'ResetDynamicSystem', 'DynamicBuildUnitBase', 'DynamicBuildUnit',
-    'FormatAdaptiveCounterReport', 'GetCounterDebugReport', 'GetCurrentDynamicReport',
-    'GetCurrentStrategyReport', 'QueueStrategy', 'RefreshAdaptiveReport',
-    'DynamicStrategySelector', ...[...source.matchAll(/^function (Adaptive\w+|RemoveAdaptiveRequests|ClearAdaptiveCounters|RefreshAdaptiveCounters|RefreshAdaptiveReservation|BuildAdaptiveCounters|AddUnitToAnti\w+) takes/gm)]
-      .map(([, name]) => name),
+    'InitArrays', 'CanBuildUnit', 'BuildUnit', 'OneBuildLoopAM', 'ResetDynamicSystem', 'DynamicBuildUnit',
+    'GetCounterDebugReport', 'GetCurrentDynamicReport', 'AdaptiveCandidateValid', 'AdaptiveCountersEnabled',
+    'AdaptivePrerequisitesInTier', 'AdaptiveVulnerability', 'RefreshAdaptiveReservation',
+    ...[...common.functions.keys()].filter(name => name.startsWith('AddUnitToAnti')),
   ];
-  const script = new vm.Script(names.map(name => compile(source, name, types)).join('\n'));
-  const data = { globals, script, types };
+  const data = { common, names, types };
   cached.set(version, data);
   return data;
 }
 
 export function adaptiveGame({ version = 'REFORGED', race = 'Human', tier = 2, food = 50 } = {}) {
-  const { globals, script, types } = load(version);
+  const { common, names, types } = load(version);
   const state = { zeros, Math };
-  for (const [, type, array, name, initial] of globals) {
+  for (const { type, array, name, value: initial } of common.globals) {
     state[name] = array ? zeros() : type === 'boolean' ? false : type === 'string' ? '' : 0;
     if (!array && initial) {
-      const value = expression(initial.replace(/\/\/.*$/, '').trim());
+      const value = expression(initial);
       if (/^-?\d+(?:\.\d+)?$/.test(value)) state[name] = Number(value);
       else if (value === 'true' || value === 'false') state[name] = value === 'true';
       else if (/^"[^"]*"$/.test(value)) state[name] = value.slice(1, -1);
@@ -93,7 +78,6 @@ export function adaptiveGame({ version = 'REFORGED', race = 'Human', tier = 2, f
     GetFoodUsed: foodCost, FoodUsed: () => food, FoodCap: () => 100,
     GetUnitCount: id => (counts.get(id) ?? 0) + (training.get(id) ?? 0),
     GetUnitCountDone: id => counts.get(id) ?? 0,
-    GetTownUnitCount: (id, town, done) => done ? state.GetUnitCountDone(id) : state.GetUnitCount(id),
     GetUpgradeLevel: id => counts.get(id) ?? 0,
     IsUnitIdType: (id, kind) => kind === 'structure' ? records.get(id)?.[4] === 'BUILDING' :
       kind === 'hero' ? records.get(id)?.[4] === 'HERO' : /peon|militia/.test(records.get(id)?.[3] ?? ''),
@@ -125,7 +109,7 @@ export function adaptiveGame({ version = 'REFORGED', race = 'Human', tier = 2, f
     ExpansionBuilder() {}, HeroReviver() {}, CheckUpkeepAllowed() {}, ApplyUpkeepSaving() {},
     UpdateLastUpkeep() {}, ResetUpkeepSaveTime() {}, FactoryNumberUpdate() {},
     UpgradeBuilding: () => state.CANNOT_BUILD, BuildAtSpecialLoc: () => state.CANNOT_BUILD,
-    BuildLumberMillAtBase: () => false, CreepsOnMap: () => false,
+    BuildLumberMillAtBase: () => false,
     StartUpgradeAM: () => state.CANNOT_BUILD, StartItem: () => state.CANNOT_BUILD,
   });
   for (const [index, category] of categories.entries()) {
@@ -133,7 +117,7 @@ export function adaptiveGame({ version = 'REFORGED', race = 'Human', tier = 2, f
       return sum + Number(record[16 + index] || 0) * state.GetUnitCount(state['o' + record[0]]);
     }, 0);
   }
-  script.runInContext(vm.createContext(state));
+  const ai = loadAI(state, names, { common, version, globalTypes: types });
   state.InitArrays();
   const peons = { Human: 'PEASANT', Orc: 'PEON', Undead: 'ACOLYTE', Elf: 'WISP' };
   state.racial_peon = state['u' + peons[race]];
@@ -177,7 +161,7 @@ export function adaptiveGame({ version = 'REFORGED', race = 'Human', tier = 2, f
       assert.ok(end > 0, 'Find the actual race tier registration block');
       const block = 'function register_race_counters takes nothing returns nothing\n' +
         lines.slice(0, end + 1).join('\n') + '\nendfunction';
-      vm.runInContext(compile(block, 'register_race_counters', types), vm.createContext(state));
+      ai.load('register_race_counters', block);
       state.register_race_counters();
     },
     plan({ force = true } = {}) {

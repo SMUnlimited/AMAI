@@ -1,11 +1,32 @@
 // Exercise production JASS control flow; Warcraft movement still needs an in-game check.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile, expression } from './jass.mjs';
-import { groupNatives } from './warcraft-natives.mjs';
+import { loadAI } from './game.mjs';
+import { expression } from './jass.mjs';
+import { groupNatives, hashtableNatives } from './warcraft-natives.mjs';
 
 const root = new URL('../../', import.meta.url);
+
+const abilityTech = readFileSync(new URL('REFORGED/AbilityTech.txt', root), 'utf8').trim().split(/\r?\n/).slice(1);
+const units = readFileSync(new URL('REFORGED/StandardUnits.txt', root), 'utf8').trim().split(/\r?\n/)
+  .map(row => row.split('\t'));
+const upgrades = new Map(units.map(([name, code]) => [name, code]));
+const expandAbilityTech = source => source.replace(
+  /#INCLUDETABLE <\$VER\$\\AbilityTech.txt> #EFR[\s\S]*?#ENDINCLUDE/,
+  abilityTech.map(row => {
+    const [ability, upgrade, level] = row.split('\t');
+    return `if abil == '${ability}' and GetUpgradeLevel('${upgrades.get(upgrade)}') < ${level} then\nreturn 0\nendif`;
+  }).join('\n'),
+);
+const healingRows = readFileSync(new URL('REFORGED/HealingItems.txt', root), 'utf8').trim().split(/\r?\n/).slice(1)
+  .map(row => row.split('\t'));
+const healingIds = new Map(healingRows.map(([name], index) => [name, name === 'HEALING_POTION' ? 2 : 100 + index]));
+const expandHealingItems = source => source.replace(
+  /#INCLUDETABLE[^\n]+"(SUDDEN|CONTINUOUS)"[^\n]*\r?\n([\s\S]*?)#ENDINCLUDE/g,
+  (_, speed, body) => healingRows.filter(([, , type, itemSpeed]) => itemSpeed === speed &&
+    ['HEALINGITEM_HERO', 'HEALINGITEM_SINGLE', 'HEALINGITEM_MASS', 'MERCHANTITEM_MASS'].includes(type))
+    .map(([name]) => body.replaceAll('u%1', healingIds.get(name))).join('\n'),
+);
 
 export function heroGame(reservation, assigned = true) {
   const hero = { alive: true, type: 'hero', x: 6000, y: 4000, order: 'move-home', slots: 1, life: 20, maxLife: 100, mana: 0 };
@@ -16,8 +37,7 @@ export function heroGame(reservation, assigned = true) {
   const validUnit = u => { assert.ok(u && !u.removed, 'Read coordinates of a missing or removed unit'); return u; };
   const state = {
     attacktable: new Map(), CUSTOM_ATTACK: 1,
-    SaveInteger: (table, parent, child, value) => table.set(parent + ':' + child, value),
-    LoadInteger: (table, parent, child) => table.get(parent + ':' + child) ?? 0,
+    ...hashtableNatives(),
     shop_sent: assigned ? hero : null, shop_ordered: true, retreat_home: false,
     shop_buy_time_large: -1, shop_buy_time_small: -1, shop_distance_limit: 100000,
     shop_unit: { alive: true, type: 'shop', x: 6100, y: 4000 }, shop_wanted: 1,
@@ -97,42 +117,21 @@ export function heroGame(reservation, assigned = true) {
     IssueTargetOrderById() {},
     IssueTargetOrder: (u, order) => effects.push(order),
   };
-  const abilityTech = readFileSync(new URL('REFORGED/AbilityTech.txt', root), 'utf8').trim().split(/\r?\n/).slice(1);
-  const units = readFileSync(new URL('REFORGED/StandardUnits.txt', root), 'utf8').trim().split(/\r?\n/)
-    .map(row => row.split('\t'));
-  const upgrades = new Map(units.map(([name, code]) => [name, code]));
-  const common = readFileSync(new URL('common.eai', root), 'utf8').replace(
-    /#INCLUDETABLE <\$VER\$\\AbilityTech.txt> #EFR[\s\S]*?#ENDINCLUDE/,
-    abilityTech.map(row => {
-      const [ability, upgrade, level] = row.split('\t');
-      return `if abil == '${ability}' and GetUpgradeLevel('${upgrades.get(upgrade)}') < ${level} then\nreturn 0\nendif`;
-    }).join('\n'),
-  );
   if (reservation) state[reservation].add(hero);
-  const context = vm.createContext(state);
-  const healingRows = readFileSync(new URL('REFORGED/HealingItems.txt', root), 'utf8').trim().split(/\r?\n/).slice(1)
-    .map(row => row.split('\t'));
-  const healingIds = new Map(healingRows.map(([name], index) => [name, name === 'HEALING_POTION' ? 2 : 100 + index]));
-  const carriedHealing = common.match(/function GetCarriedHeroHealingItem[\s\S]*?endfunction/)[0].replace(
-    /#INCLUDETABLE[^\n]+"(SUDDEN|CONTINUOUS)"[^\n]*\r?\n([\s\S]*?)#ENDINCLUDE/g,
-    (_, speed, body) => healingRows.filter(([, , type, itemSpeed]) => itemSpeed === speed &&
-      ['HEALINGITEM_HERO', 'HEALINGITEM_SINGLE', 'HEALINGITEM_MASS', 'MERCHANTITEM_MASS'].includes(type))
-      .map(([name]) => body.replaceAll('u%1', healingIds.get(name))).join('\n'),
-  );
-  vm.runInContext(compile(carriedHealing, 'GetCarriedHeroHealingItem'), context);
-  vm.runInContext(compile(common, 'GetUnitUsableAbilityLevel'), context);
-  for (const [file, name] of [
-    ['common.eai', 'IsRetreatingAM'], ['common.eai', 'RequestAssaultAM'],
-    ['common.eai', 'IsStandardUnit'], ['common.eai', 'IsUnitBuying'], ['common.eai', 'GetHeroToBuyItem'],
-    ['common.eai', 'RequestWardRecovery'],
-    ['Jobs/BUY_ITEM.eai', 'EndBuyItemJob'], ['Jobs/BUY_ITEM.eai', 'BuyItemJob'],
-    ['Jobs/RESET_GUARD_POSITION.eai', 'ResetGuardPositionJob'],
-    ['Jobs/SEND_HOME.eai', 'SendHomeMoveUnitToLoc'], ['Jobs/SEND_HOME.eai', 'SendUnitHomeJob'],
-    ['Jobs/MICRO_HERO.eai', 'ExecuteSaveHero'], ['Jobs/MICRO_HERO.eai', 'HeroBugFixHealthCheck'],
-    ['Jobs/MICRO_HERO.eai', 'MicroHeroJob'],
-  ]) vm.runInContext(compile(readFileSync(new URL(file, root), 'utf8'), name), context);
+  const ai = loadAI(state, [
+    'GetCarriedHeroHealingItem', 'GetUnitUsableAbilityLevel', 'IsStandardUnit', 'EndBuyItemJob',
+    'BuyItemJob', 'ResetGuardPositionJob', 'SendUnitHomeJob', 'ExecuteSaveHero', 'MicroHeroJob',
+  ], {
+    files: ['Jobs/BUY_ITEM.eai', 'Jobs/RESET_GUARD_POSITION.eai', 'Jobs/SEND_HOME.eai',
+      'Jobs/MICRO_HERO.eai', 'Jobs/BUY_NEUTRAL.eai'],
+    prepare(source, name) {
+      if (name === 'GetCarriedHeroHealingItem') return expandHealingItems(source);
+      if (name === 'GetUnitUsableAbilityLevel') return expandAbilityTech(source);
+      return source;
+    },
+  });
   return {
-    state, hero, effects, unitJobs, groupJobs, threatScans,
+    ai, state, hero, effects, unitJobs, groupJobs, threatScans,
     buyItem: () => state.BuyItemJob(2),
     sendHome: () => state.SendUnitHomeJob(hero, 0),
     carryItem: name => name === 'HEALING_POTION' ? state.healingItems++ : state.carriedItems.set(healingIds.get(name), 1),
@@ -158,13 +157,7 @@ export function neutralGame() {
     GetExpansionPeon: () => null, GetExpansionPeon2: () => null,
     GetTimeToReachUnit: () => 1,
   });
-  const context = vm.createContext(state);
-  for (const name of ['SelectByUnitStandard', 'GetUnitToBuy']) {
-    vm.runInContext(compile(readFileSync(new URL('common.eai', root), 'utf8'), name), context);
-  }
-  const source = readFileSync(new URL('Jobs/BUY_NEUTRAL.eai', root), 'utf8');
-  vm.runInContext(compile(source, 'EndBuyNeutralJob'), context);
-  vm.runInContext(compile(source, 'BuyNeutral'), context);
+  game.ai.load('BuyNeutral');
   return { ...game, buyNeutral: () => state.BuyNeutral(2) };
 }
 

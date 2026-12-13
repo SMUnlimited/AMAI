@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 - Ancient expansion placement and tower rush positioning now wait for background pathing results without holding up other AI jobs.
 - Blockage diagnosis, lumber placement and early Ancient creep checks now use the shared pathing thread, preserving large-unit collision checks and tree searches while avoiding separate moving probes in their callers.
 - (internal) AI logic can request pathing checks during play and read their results through the existing pathing thread, without starting extra threads or pausing other checks. Only waypoint placement uses rapid polling; reachability checks use slower, staggered waits.
-- (devtools) AI tests can now load AMAI functions on demand, check calls against Blizzard's native declarations and report which natives the scenarios exercise.
+- (devtools) Run all AI regression tests with `npm test` from the repository root. Use `npm run test:natives` to see which Warcraft natives the scenarios exercise. All AI test helpers now load AMAI functions on demand and check calls against Blizzard's declarations.
 - (devtools) AI tests can reuse global defaults from AMAI source, simulate rounded waits, track temporary locations and store different types of values under the same hashtable keys.
 - (devtools) Contributor instructions now document minimum polling pauses, rounded-wait tests and JASS runtime precautions to help prevent game freezes, stopped AI scripts and multiplayer desyncs.
 - (devtools) Strategy Manager code fields now highlight JASS keywords, comments, strings, rawcodes and numbers, with colours refreshed while editing.

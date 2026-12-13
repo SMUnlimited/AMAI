@@ -1,13 +1,15 @@
 // Count work in production JASS; native combat behavior still needs a Warcraft game.
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
-import { compile, expression } from './jass.mjs';
-import { groupNatives } from './warcraft-natives.mjs';
-import { compiledCommon } from './strength-game.mjs';
+import { expandedSource } from './ejass.mjs';
+import { loadAI, indexSource } from './game.mjs';
+import { expression } from './jass.mjs';
+import { groupNatives, hashtableNatives } from './warcraft-natives.mjs';
 
 // Exclude the commented-out older parser, and preserve integer heap division.
-const source = compiledCommon('REFORGED')
+const source = expandedSource('REFORGED').text
   .replace(/^\s*\/\/.*$/gm, '').replace(/\bpos\/2/g, 'Math.trunc(pos/2)');
+
+const common = indexSource('common.eai', source);
 
 export function performanceGame({ capacity = 8192 } = {}) {
   const units = [], assaults = [], groups = new Set();
@@ -27,20 +29,13 @@ export function performanceGame({ capacity = 8192 } = {}) {
     UnitAlive: u => Boolean(u?.alive), IsUnitHidden: u => u.hidden,
     IsUnitType: (u, kind) => Boolean(u[kind]), GetUnitTypeId: u => u.type,
     AddAssault: (qty, type) => { assaults.push({ qty, type }); return true; },
-    LoadBoolean: (table, parent, child) => table.get(`${parent}:${child}`) ?? false,
-    SaveBoolean: (table, parent, child, value) => table.set(`${parent}:${child}`, value),
-    LoadInteger: (table, parent, child) => table.get(`${parent}:${child}`) ?? 0,
-    SaveInteger: (table, parent, child, value) => table.set(`${parent}:${child}`, value),
-    FlushChildHashtable(table, parent) {
-      for (const key of table.keys()) if (key.startsWith(`${parent}:`)) table.delete(key);
-    },
+    ...hashtableNatives(),
     Trace() {},
     tq_length: 0, tq_lock: true, JASS_MAX_ARRAY_SIZE: capacity,
     now: 0, tq_timer: null, debugging: 0, TimerGetElapsed: () => state.now,
     TraceAll() {},
     expansion_job_pending: new Map(),
     GetHandleId: u => u?.id ?? 0,
-    RemoveSavedBoolean: (table, parent, child) => table.delete(`${parent}:${child}`),
     GetTQLock() { state.onLock?.(); assert.equal(state.tq_lock, true); state.tq_lock = false; },
     ReleaseTQLock() { assert.equal(state.tq_lock, false); state.tq_lock = true; },
     ModuloInteger: (a, b) => a % b, Sleep() { assert.fail('Unexpected sleep'); },
@@ -72,13 +67,10 @@ export function performanceGame({ capacity = 8192 } = {}) {
       },
     });
   }
-  const context = vm.createContext(state);
   const types = new Map([['tq_length', 'integer'], ['tq_jid', 'integer'], ['tq_par', 'integer']]);
-  for (const name of [
-    'SelectUnittype', 'SelectByHidden', 'SelectByAlive', 'SelectById',
-    'IsRetreatingAM', 'RequestAssaultAM', 'AddAssaultAM', 'AttackGroupAddUnknown', 'DesperationAssault', 'LookupCT', 'GetChar', 'CompareReal', 'CheckChatCondition',
-    'TQCopy', 'TQExchange', 'TQUpHeap', 'TQFillPos', 'TQRemoveRoot', 'TQAddJobEx', 'TQHandleOnce',
-  ]) vm.runInContext(compile(source, name, types), context);
+  const ai = loadAI(state, [
+    'AttackGroupAddUnknown', 'DesperationAssault', 'CheckChatCondition', 'TQRemoveRoot', 'TQAddJobEx', 'TQHandleOnce',
+  ], { common, globalTypes: types });
 
   return {
     state, units, assaults, groups, work,
@@ -90,9 +82,10 @@ export function performanceGame({ capacity = 8192 } = {}) {
     collectArmy: () => state.AttackGroupAddUnknown(),
     reinforce: () => state.DesperationAssault(),
     enqueue: (time, jid = 1, worker = null, mine = null) => state.TQAddJobEx(time, jid, 0, worker, null, mine),
+    expansionPending: (worker, mine) => state.LoadBoolean(state.expansion_job_pending, worker.id, mine.id),
     checkChat(text) {
       state.text = text;
-      return vm.runInContext('CheckChatCondition(text)', context, { timeout: 100 });
+      return ai.evaluate('CheckChatCondition(text)', { timeout: 100 });
     },
   };
 }

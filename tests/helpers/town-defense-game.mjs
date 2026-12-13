@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
 import { hashtableNatives } from './warcraft-natives.mjs';
-import { compiledCommon, strengthGame } from './strength-game.mjs';
-import { compile, zeros } from './jass.mjs';
+import { strengthGame } from './strength-game.mjs';
+import { zeros } from './jass.mjs';
 
 // Run compiled production decisions; only Warcraft state and native calls are mocked.
 export function townDefenseGame(version) {
   const game = strengthGame(version), state = game.state;
-  const source = compiledCommon(version);
   const units = [], captains = new Map(), orders = [], locations = new Set();
   const location = (x, y) => { const l = { x, y }; locations.add(l); return l; };
   const point = l => { assert.ok(locations.has(l), 'Read a destroyed location'); return l; };
@@ -80,13 +78,7 @@ export function townDefenseGame(version) {
   state.town_intruder_confirmed = Array(8192).fill(false);
   state.town_tower_progress = Array(8192).fill(false);
   state.max_value_town = -1;
-  const names = ['ClearTownIntrusion', 'CopyTown', 'GetLiveTownDefenseValue', 'LocalIntrusionRank',
-    'UpdateTownIntrusion', 'UpdateSpecificTownThreat', 'CanRecallToTown', 'UpdateTownThreat',
-    'SetCaptainHomeLoc', 'SetDefenseCaptainHome', 'GetLocationTowerStrength', 'LinearInterpolation',
-    'GetLengthOfLoc', 'GetLengthOfLoc_d', 'l_smult_kk', 'GetAngleBetweenLocs',
-    'IsArmyUnit', 'TrackArmy', 'GetSubtractionLoc_kd', 'GetSubtractionLoc',
-    'GetMultipleLoc', 'GetMultipleLoc_d', 'GetSumLoc_kd', 'GetProjectedLoc', 'GetNormalisedLoc', 'GetDivisionLoc', 'CopyGroup', 'MoveRetreatUnitHome', 'AssistCaptainRetreat', 'RetreatControlJob'];
-  vm.runInContext(names.map(name => compile(source, name)).join('\n'), vm.createContext(state));
+  for (const name of ['UpdateTownThreat', 'IsArmyUnit', 'TrackArmy', 'CopyTown', 'RetreatControlJob']) game.ai.load(name);
   function addTown({ x = 0, y = 0, owner = 0 } = {}) {
     const num = state.town_num++;
     alliances.add(owner);

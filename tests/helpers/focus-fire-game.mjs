@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile } from './jass.mjs';
+import { loadAI } from './game.mjs';
 import { groupNatives } from './warcraft-natives.mjs';
 
-const common = readFileSync(new URL('../../common.eai', import.meta.url), 'utf8');
-const source = readFileSync(new URL('../../Jobs/FOCUSFIRE_CONTROL.eai', import.meta.url), 'utf8');
-const windwalker = readFileSync(new URL('../../Jobs/RESET_WINDWALKER.eai', import.meta.url), 'utf8');
 const rawcode = text => [...text].reduce((value, char) => value * 256 + char.charCodeAt(0), 0);
 
 // Orders record intent; Warcraft still has to verify captain tracking and movement.
@@ -109,14 +104,9 @@ export function focusFireGame() {
     state.onOrder?.(order);
     return true;
   }
-  const context = vm.createContext(state);
-  for (const name of ['IsStandardUnit', 'IsUnitBuying', 'IsRetreatingAM', 'RequestAssaultAM', 'ModuloReal']) {
-    vm.runInContext(compile(common, name), context);
-  }
-  for (const [, name] of source.matchAll(/^function (\w+) takes/gm)) {
-    vm.runInContext(compile(source, name), context);
-  }
-  vm.runInContext(compile(windwalker, 'ResetWindWalkerGuardPosition'), context);
+  loadAI(state, ['FocusFireJob', 'ResetWindWalkerGuardPosition', 'IsStandardUnit'], {
+    files: ['Jobs/FOCUSFIRE_CONTROL.eai', 'Jobs/RESET_WINDWALKER.eai'],
+  });
   return {
     state, units, orders, jobs, sleeps, groups, captain, guardChanges, assaults, persistentGroups,
     addArcher(changes = {}) {

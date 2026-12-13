@@ -1,4 +1,4 @@
-// Preload for a single-process test run so every migrated game contributes.
+// Preload for a single-process test run so every game contributes.
 import { trackNativeUsage } from './game.mjs';
 
 const usage = trackNativeUsage();

@@ -1,9 +1,4 @@
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile } from './jass.mjs';
-
-const source = readFileSync(new URL('../../common.eai', import.meta.url), 'utf8');
-const script = new vm.Script(['BuildFarms', 'FarmBuilder'].map(name => compile(source, name)).join('\n'));
+import { loadAI } from './game.mjs';
 
 // Warcraft supplies the counts, selects builders and places normal production.
 // These scenarios execute the production request logic, not native construction.
@@ -25,7 +20,7 @@ export function farmGame({ done = 2, pending = 1, space = 0, threshold = -4 } = 
   for (const [name, placement] of [['BuildUnit', 'base'], ['BuildFront', 'front'], ['BuildAtMine', 'mine']]) {
     state[name] = target => requests.push({ target, placement });
   }
-  script.runInContext(vm.createContext(state));
+  loadAI(state, ['BuildFarms', 'FarmBuilder']);
   return {
     state, requests,
     checkFarms() { requests.length = 0; state.FarmBuilder(); },

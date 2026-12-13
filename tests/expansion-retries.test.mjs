@@ -2,23 +2,20 @@
 // Exercise the actual JASS control flow with mocked Warcraft natives.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile } from './helpers/jass.mjs';
-import { compiledCommon } from './helpers/strength-game.mjs';
+import { loadAI } from './helpers/game.mjs';
+import { hashtableNatives } from './helpers/warcraft-natives.mjs';
+import { expandedSource } from './helpers/ejass.mjs';
 
 const root = new URL('../', import.meta.url);
 const common = readFileSync(new URL('common.eai', root), 'utf8');
-const queueSource = compiledCommon('REFORGED');
-const buildJobId = Number(queueSource.match(/constant integer BUILD_EXPANSION\s*=\s*(\d+)/)[1]);
-const doubles = readFileSync(new URL('Jobs/DETECT_DOUBLE_EXP.eai', root), 'utf8');
-const build = readFileSync(new URL('Jobs/BUILD_EXPANSION.eai', root), 'utf8');
+const queueSource = expandedSource('REFORGED');
+const buildJobId = Number(queueSource.text.match(/constant integer BUILD_EXPANSION\s*=\s*(\d+)/)[1]);
 
-const table = () => new Map();
-const key = (parent, child) => `${parent}:${child}`;
 const env = {
+  ...hashtableNatives(),
   now: 0, BUILD_EXPANSION: buildJobId, JASS_MAX_ARRAY_SIZE: 8192, expansion_taken_radius: 1500,
   UNIT_STATE_LIFE: 'life', UNIT_STATE_MAX_LIFE: 'maxLife',
-  expansion_job_pending: table(), expansion_retry_state: table(), expansion_retry_cooldowns: table(),
+  expansion_job_pending: new Map(), expansion_retry_state: new Map(), expansion_retry_cooldowns: new Map(),
   tq_length: 0, tq_time: [], tq_jid: [], tq_par: [], tq_unit_par: [], tq_group_par: [], tq_unit_par2: [],
   tq_timer: null, debugging: 0, current_expansion: null, ai_player: 0, sleep_multiplier: 1,
   GetHandleId: u => u?.id ?? 0, GetOwningPlayer: u => u.owner, GetPlayerId: p => p,
@@ -26,21 +23,12 @@ const env = {
   GetUnitTypeId: u => u.id, GetResourceAmount: u => u.gold,
   TimerGetElapsed: () => env.now,
   GetTQLock() {}, ReleaseTQLock() {}, TQUpHeap() {}, Trace() {}, TraceAll() {},
-  LoadBoolean: (t, p, c) => t.get(key(p, c)) ?? false,
-  LoadReal: (t, p, c) => t.get(key(p, c)) ?? 0,
-  LoadInteger: (t, p, c) => t.get(key(p, c)) ?? 0,
-  LoadUnitHandle: (t, p, c) => t.get(key(p, c)) ?? null,
-  SaveBoolean: (t, p, c, v) => t.set(key(p, c), v),
-  SaveReal: (t, p, c, v) => t.set(key(p, c), v),
-  SaveInteger: (t, p, c, v) => t.set(key(p, c), v),
-  SaveUnitHandle: (t, p, c, v) => t.set(key(p, c), v),
-  RemoveSavedBoolean: (t, p, c) => t.delete(key(p, c)),
-  FlushChildHashtable(t, p) { for (const k of t.keys()) if (k.startsWith(`${p}:`)) t.delete(k); },
 };
-const context = vm.createContext(env);
-for (const [source, name] of [[common, 'ExpansionAttemptStalled'], [common, 'TQAddJobEx'], [queueSource, 'TQHandleOnce'], [common, 'ConstructExpansion'], [common, 'HasExpansionGold'], [common, 'CheckExpansionRebuildAt'], [doubles, 'PreferExpansionClaimant'], [build, 'BuildExpansionJob']]) {
-  vm.runInContext(compile(source, name), context);
-}
+const ai = loadAI(env, [
+  'ExpansionAttemptStalled', 'TQAddJobEx', 'ConstructExpansion', 'HasExpansionGold',
+  'CheckExpansionRebuildAt', 'PreferExpansionClaimant', 'BuildExpansionJob',
+], { files: ['Jobs/DETECT_DOUBLE_EXP.eai', 'Jobs/BUILD_EXPANSION.eai'] });
+ai.load('TQHandleOnce', queueSource.functions.get('TQHandleOnce'));
 const worker = { id: 1, alive: true };
 const mine = { id: 2, alive: true, gold: 10000 };
 const otherMine = { id: 3, alive: true, gold: 10000 };
@@ -183,10 +171,7 @@ const expansion = {
   constructions: 0, ConstructExpansion() { expansion.constructions++; },
   Max: Math.max, Int2Str: String, Trace() {},
 };
-const expansionContext = vm.createContext(expansion);
-for (const name of ['QueueExpansionPeonsIfNeeded', 'StartExpansionAM']) {
-  vm.runInContext(compile(common, name), expansionContext);
-}
+loadAI(expansion, ['QueueExpansionPeonsIfNeeded', 'StartExpansionAM']);
 for (const overrides of [
   { count: 2 }, { town_threatened: true }, { current_expansion: null },
   { cooldown: true }, { taken: true }, { foe: {} },

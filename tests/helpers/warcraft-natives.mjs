@@ -56,6 +56,7 @@ export function hashtableNatives() {
     SaveInteger: (t, p, c, v) => save(t, p, c, 'integer', v),
     SaveBoolean: (t, p, c, v) => save(t, p, c, 'boolean', v),
     SaveUnitHandle(t, p, c, unit) { save(t, p, c, 'unit', unit); return true; },
+    RemoveSavedBoolean(t, p, c) { delete cell(t, p, c)?.boolean; },
     RemoveSavedHandle(t, p, c) { delete cell(t, p, c)?.unit; },
     FlushChildHashtable: (table, parent) => table.delete(parent),
     FlushParentHashtable: table => table.clear(),

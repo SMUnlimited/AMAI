@@ -1,12 +1,7 @@
 // Production recovery and selling logic; native refunds/construction need Warcraft.
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile, zeros } from './jass.mjs';
+import { loadAI } from './game.mjs';
+import { zeros } from './jass.mjs';
 import { groupNatives } from './warcraft-natives.mjs';
-
-const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
-const recovery = read('UndeadRecovery.eai');
-const selling = read('Jobs/SELL_ZIGGURATS.eai');
 
 export function zigguratGame({ gold = 0, wood = 1000, mines = 0, buildingMine = false, workers = 1, exhausted = false } = {}) {
   const units = [];
@@ -98,15 +93,12 @@ export function zigguratGame({ gold = 0, wood = 1000, mines = 0, buildingMine = 
     StartItem() { production.push('item'); return state.BUILT_SOME; },
     AddRefresh() {}, BuildAdaptiveReinforcements() { production.push('reinforcements'); },
   };
-  const context = vm.createContext(state);
   for (const suffix of ['qty', 'type', 'item', 'town', 'loc', 'prio']) state['build_' + suffix] = zeros();
-  for (const match of recovery.matchAll(/function (\w+) takes/g)) vm.runInContext(compile(recovery, match[1]), context);
-  for (const name of ['SelectByZiggurat', 'CheckSellZiggurat', 'SellZigguratJob']) vm.runInContext(compile(selling, name), context);
-  vm.runInContext(compile(read('Jobs/DETECT_DEFEAT.eai'), 'Defeated'), context);
-  vm.runInContext(compile(read('common.eai'), 'RefreshTrackedTownBuilders'), context);
-  vm.runInContext(compile(read('common.eai'), 'OneBuildLoopAM'), context);
-  vm.runInContext(compile(read('Jobs/BUY_NEUTRAL.eai'), 'BuyNeutral'), context);
-  vm.runInContext(compile(read('Jobs/BUY_NEUTRAL_HERO.eai'), 'BuyNeutralHero'), context);
+  loadAI(state, [
+    'UndeadMineRecoveryNeeded', 'UndeadMinesUnavailable', 'UndeadRecoveryGoldNeeded', 'UndeadRecoveryWoodNeeded',
+    'UndeadRecoveryBuildAllowed', 'SellZigguratJob', 'Defeated', 'OneBuildLoopAM', 'BuyNeutral', 'BuyNeutralHero',
+  ], { files: ['UndeadRecovery.eai', 'Jobs/SELL_ZIGGURATS.eai', 'Jobs/DETECT_DEFEAT.eai',
+    'Jobs/BUY_NEUTRAL.eai', 'Jobs/BUY_NEUTRAL_HERO.eai'] });
   return {
     state, units, hall, mine, ziggurats, sales, jobs, groups, addUnit, production,
     checkSales: () => state.SellZigguratJob(), checkDefeat: () => state.Defeated(),

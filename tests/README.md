@@ -1,19 +1,19 @@
 # AI regression tests
 
-Run the full suite from the repository root with Node.js 24 and Perl available:
+Run the full suite from the repository root with Node.js 24 and Perl available.
+The root package has no dependencies and needs no install step.
 
 ```powershell
-node --test --test-reporter=spec tests/*.test.mjs tests/build-recovery.mjs tests/repair-control.mjs
+npm test
 ```
 
 Tests use Node's built-in test runner and execute production `.eai` functions.
 Each gameplay helper creates a fresh game. Keep setup, actions and assertions
 visible in the test, and put simulation plumbing in `tests/helpers/`.
 
-- `jass.mjs` contains the shared translator for the JASS subset used by the tests.
-  It rejects unsupported statements. Adaptive and repair scenarios pass a type
-  map to preserve integer assignment and return rounding; other scenarios retain
-  their existing JavaScript arithmetic. This is not a complete JASS interpreter.
+- `jass.mjs` translates the JASS subset used by the tests and rejects unsupported
+  statements. Adaptive, repair and queue performance scenarios pass a type map
+  to preserve integer assignment and return rounding.
 - `warcraft-natives.mjs` supplies shared Set-backed group operations, with optional
   tracking for group cleanup checks. Helpers that use explicit alive flags can
   share unit lookups with `unitNatives(units)`.
@@ -42,24 +42,33 @@ See `harvest-game.mjs` for loading job files. An explicit function on the state
 overrides a dependency. Use `ai.load(name)` to replace an override with production
 code. The loader indexes raw sources and rejects ambiguous definitions. The
 optional `prepare(source, name, file)` hook transforms an individual function
-before translation. See `town-game.mjs` for an example. Helpers that need full
-EJASS preprocessing or typed arithmetic still use their own compile path.
+before translation. See `town-game.mjs` for an example.
+
+For generated tables, `expandedSource(version)` in `helpers/ejass.mjs` runs Perl
+and caches the indexed common source per version. Pass it as the `common` option.
+Use `files: [expandedSource(version, race)]` for race-specific strategy tables.
+Each game still has separate state. The `globalTypes` option accepts a Map of
+global names to JASS types. Pass an empty Map to apply integer truncation to
+locals and return values only.
 
 The optional `version` setting selects ROC, TFT or REFORGED (default) headers.
 The loader checks argument counts and native availability when JASS reaches a
 call. Supply mocks for the paths you exercise. Missing mocks report the caller
 and Blizzard declaration. The headers do not define runtime behavior.
 
-To see native usage, run the tests in one process from the repository root.
-You can replace the file list with a single test file.
+Run the suite with native usage reporting from the repository root.
 
 ```powershell
-node --test --import=./tests/helpers/report-natives.mjs --test-isolation=none --test-reporter=spec tests/*.test.mjs tests/build-recovery.mjs tests/repair-control.mjs
+npm run test:natives
 ```
 
-The report counts calls from functions compiled by `loadAI`. It excludes direct
-JavaScript calls and helpers still using `compile` directly. A native listed as
-unreached may still be needed by another scenario.
+The report counts native calls from translated code across the suite. It
+excludes direct JavaScript calls. To inspect a single test file, use the
+same reporter with Node's single-process test mode.
+
+```powershell
+node --test --import=./tests/helpers/report-natives.mjs --test-isolation=none tests/harvest-startup.test.mjs
+```
 
 ## Sharing game setup
 

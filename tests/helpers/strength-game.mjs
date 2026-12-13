@@ -1,26 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
-import { compile, expression, zeros } from './jass.mjs';
-import { groupNatives } from './warcraft-natives.mjs';
-
-const sources = new Map();
-export function compiledCommon(version) {
-  if (!sources.has(version)) {
-    const result = spawnSync('perl', ['ejass.pl', 'common.eai', version, 'VER:' + version], {
-      cwd: fileURLToPath(new URL('../../', import.meta.url)), encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
-      env: { ...process.env, LC_ALL: 'C', LC_CTYPE: 'C', LANG: 'C' },
-    });
-    assert.equal(result.error, undefined);
-    assert.equal(result.status, 0, result.stderr);
-    sources.set(version, result.stdout);
-  }
-  return sources.get(version);
-}
+import { expandedSource } from './ejass.mjs';
+import { loadAI } from './game.mjs';
+import { expression, zeros } from './jass.mjs';
+import { groupNatives, hashtableNatives } from './warcraft-natives.mjs';
 
 export function strengthGame(version) {
-  const source = compiledCommon(version);
+  const common = expandedSource(version);
+  const source = common.text;
   const units = [], assaults = [], assaultRequests = [], merges = [], messages = [], groups = new Set();
   const state = {
     ...groupNatives(groups), ai_player: 0, ai_time: 100, tier: 1,
@@ -59,13 +45,7 @@ export function strengthGame(version) {
     GetUnitState: (u, field) => u[field],
     GroupEnumUnitsOfPlayer: (g, p) => units.filter(u => u.owner === p).forEach(u => g.add(u)),
     GetPlayerUnitTypeCount: (p, id) => units.filter(u => u.owner === p && u.id === id && u.alive).length,
-    SaveBoolean: (table, parent, child, value) => table.set(parent + ':' + child, value),
-    LoadBoolean: (table, parent, child) => table.get(parent + ':' + child) ?? false,
-    SaveInteger: (table, parent, child, value) => table.set(parent + ':' + child, value),
-    LoadInteger: (table, parent, child) => table.get(parent + ':' + child) ?? 0,
-    FlushChildHashtable(table, parent) {
-      for (const key of table.keys()) if (key.startsWith(parent + ':')) table.delete(key);
-    },
+    ...hashtableNatives(),
     AddAssault(count, id) {
       assaults.push(id);
       assaultRequests.push({ count, id });
@@ -82,15 +62,14 @@ export function strengthGame(version) {
   }
   const categories = [...source.matchAll(/^function GetPlayer(\w+)Strength takes player p returns real/gm)]
     .map(([, category]) => category).filter(category => category !== 'AntiAir');
-  const names = ['GetHeroAbilityStrength', 'GetHeroStrength', 'GetPlayerHeroStrengthMod',
-    'GetUnitStrengthEx', 'IsUnitTower', 'GetPlayerStrengthHandicap', 'GetUnitStrength',
-    'GetPlayerStrength', 'GetOwnStrength', 'AttackGroupAddUnknown', 'ConversionsAM',
-    'IsRetreatingAM', 'RequestAssaultAM', 'InitAssaultAM', 'AddAssaultAM', 'GroupRecycleHarrassPositionInstant', 'SetAssaultGroupAM',
-    'DesperationAssault', 'FormGroupAM', 'FromGroupAndGhoulsAM', 'AttackMoveKillAAM',
-    ...categories.map(c => 'GetPlayer' + c + 'Strength')];
-  vm.runInContext([...new Set(names)].map(name => compile(source, name)).join('\n'), vm.createContext(state));
+  const ai = loadAI(state, [
+    'GetHeroStrength', 'GetPlayerHeroStrengthMod', 'GetUnitStrength', 'GetPlayerStrength', 'GetOwnStrength',
+    'AttackGroupAddUnknown', 'InitAssaultAM', 'AddAssaultAM', 'GroupRecycleHarrassPositionInstant',
+    'SetAssaultGroupAM', 'DesperationAssault', 'FormGroupAM', 'FromGroupAndGhoulsAM', 'AttackMoveKillAAM',
+    ...categories.map(c => 'GetPlayer' + c + 'Strength'),
+  ], { common, version });
   return {
-    state, assaults, assaultRequests, merges, messages, groups,
+    state, ai, assaults, assaultRequests, merges, messages, groups,
     addUnit(name, options = {}) {
       const id = state['o' + name] ?? Number(expression("'" + name + "'"));
       const unit = { id, owner: 0, alive: true, hidden: false, food: 0, level: 4,

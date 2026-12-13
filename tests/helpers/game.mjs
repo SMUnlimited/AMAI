@@ -33,26 +33,28 @@ export function nativeSignature(name, version = 'REFORGED') {
   return header('Natives.j').get(name) ?? header(version + '/common.j').get(name);
 }
 
-// Index raw sources once. Conditional definitions need a preprocessed source.
-function definitions(file) {
-  if (!sources.has(file)) {
-    const functions = new Map();
-    const text = read(file);
-    const block = text.match(/^(?:globals|#IFDEF GLOBAL)\s*\n([\s\S]*?)^(?:endglobals|#ELSE|#ENDIF)\b/m);
-    const globals = [];
-    for (const raw of (block?.[1] ?? '').split(/\r?\n/)) {
-      const line = raw.split('//')[0].trim();
-      const match = line.match(/^(?:constant\s+)?(\w+)\s+(array\s+)?(\w+)(?:\s*=\s*(.+))?$/);
-      if (match) {
-        const [, type, array, name, value] = match;
-        globals.push({ type, array, name, value });
-      }
+// Index expanded sources separately so versions and race tables never share definitions.
+export function indexSource(file, text) {
+  const functions = new Map();
+  const block = text.match(/^(?:globals|#IFDEF GLOBAL)\s*\n([\s\S]*?)^(?:endglobals|#ELSE|#ENDIF)\b/m);
+  const globals = [];
+  for (const raw of (block?.[1] ?? '').split(/\r?\n/)) {
+    const line = raw.split('//')[0].trim();
+    const match = line.match(/^(?:constant\s+)?(\w+)\s+(array\s+)?(\w+)(?:\s*=\s*(.+))?$/);
+    if (match) {
+      const [, type, array, name, value] = match;
+      globals.push({ type, array, name, value });
     }
-    for (const [source, name] of text.matchAll(/^[ \t]*function (\w+) takes .*?^[ \t]*endfunction\b/gms)) {
-      functions.set(name, functions.has(name) ? null : source);
-    }
-    sources.set(file, { file, functions, globals });
   }
+  for (const [source, name] of text.matchAll(/^[ \t]*function (\w+) takes .*?^[ \t]*endfunction\b/gms)) {
+    functions.set(name, functions.has(name) ? null : source);
+  }
+  return { file, text, functions, globals };
+}
+
+function definitions(file) {
+  if (typeof file !== 'string') return file;
+  if (!sources.has(file)) sources.set(file, indexSource(file, read(file)));
   return sources.get(file);
 }
 
@@ -95,10 +97,12 @@ export function trackNativeUsage() {
   return usage;
 }
 
-export function loadAI(state, entries, { files = [], version = 'REFORGED', globalNames, prepare } = {}) {
+export function loadAI(state, entries, {
+  common = 'common.eai', files = [], version = 'REFORGED', globalNames, globalTypes, prepare,
+} = {}) {
   if (!versions.includes(version)) throw new Error('Unknown Warcraft version ' + version);
   const context = vm.createContext(state);
-  const libraries = ['common.eai', ...files].map(definitions);
+  const libraries = [common, ...files].map(definitions);
   if (globalNames) initializeGlobals(state, libraries, version, globalNames);
   const calls = new Map();
 
@@ -129,21 +133,29 @@ export function loadAI(state, entries, { files = [], version = 'REFORGED', globa
     });
   }
 
-  function install(name) {
+  function install(name, block) {
     // Keep the binding stable so a scenario can wrap a function before its first call.
     let compiled;
     state[name] = (...args) => {
       if (compiled) return compiled(...args);
-      const matches = libraries.filter(lib => lib.functions.has(name));
-      if (!matches.length) throw new Error('Missing production function ' + name);
-      if (matches.length > 1 || !matches[0].functions.get(name)) throw new Error('Ambiguous production function ' + name);
-      const source = matches[0].functions.get(name);
-      const code = compile(prepare ? prepare(source, name, matches[0].file) : source, name, undefined, body => link(body, name));
+      let source = block;
+      if (source === undefined) {
+        const matches = libraries.filter(lib => lib.functions.has(name));
+        if (!matches.length) throw new Error('Missing production function ' + name);
+        source = matches[0].functions.get(name);
+        if (matches.length > 1 || !source) throw new Error('Ambiguous production function ' + name);
+        if (prepare) source = prepare(source, name, matches[0].file);
+      }
+      const code = compile(source, name, globalTypes, body => link(body, name));
       compiled = vm.runInContext('(' + code + ')', context, { filename: name + '.eai' });
       return compiled(...args);
     };
   }
 
   for (const entry of entries) install(entry);
-  return { load: install, callCount: name => calls.get(name) ?? 0 };
+  return {
+    load: install,
+    callCount: name => calls.get(name) ?? 0,
+    evaluate: (call, options) => vm.runInContext(link(call, 'scenario'), context, options),
+  };
 }

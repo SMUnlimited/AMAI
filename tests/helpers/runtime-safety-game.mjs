@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile } from './jass.mjs';
+import { loadAI } from './game.mjs';
 import { heroGame } from './hero-shopping-game.mjs';
 
 export const observerFlags = ['HELP_REQUEST', 'HELP_RESPONSE', 'SHARED_XP', 'SHARED_SPELLS',
@@ -15,8 +13,7 @@ export function observerGame(localPlayer, debugging = 1) {
     SetPlayerAlliance: (owner, player, flag, enabled) => changes.push({ owner, player, flag, enabled }),
   };
   for (const flag of observerFlags) state['ALLIANCE_' + flag] = flag;
-  const source = readFileSync(new URL('../../common.eai', import.meta.url), 'utf8');
-  vm.runInContext(compile(source, 'InitDebugObserverAccess'), vm.createContext(state));
+  loadAI(state, ['InitDebugObserverAccess']);
   return { changes, grantAccess: () => state.InitDebugObserverAccess() };
 }
 

@@ -4,12 +4,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test, describe, it } from 'node:test';
-import vm from 'node:vm';
-import { compile, expression } from './helpers/jass.mjs';
+import { loadAI } from './helpers/game.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const source = read('Jobs/REPAIR_CONTROL.eai');
-const script = new vm.Script(compile(source, 'UpdateRepairControl', new Map()) + '\nUpdateRepairControl();');
 
 describe('Undead mine recovery reserves repair funds', () => {
   it('Given ongoing repairs with enough resources, when mine recovery starts, then automatic repairs pause', () => {
@@ -107,18 +105,17 @@ for (const path of ['Jobs/TOWER_RUSH.eai', 'Jobs/TOWER_RUSH_CHECK.eai']) {
   assert.match(read(path), /call UpdateRepairControl\(\)/);
   assert.doesNotMatch(read(path), /call SetPeonsRepair\(/);
 }
-const harvestBody = read('Jobs/HARVEST_CHECK.eai').match(/function IsPeonReadyToHarvest[^\n]*\n\s*return ([^\r\n]+)/)[1];
-const harvestScript = new vm.Script(expression(harvestBody).replace(/\bnot\b/g, '!'));
 const orders = { repair: 1, restoration: 2, renew: 3, harvest: 4 };
 for (const [order, expected] of [['repair', false], ['restoration', false], ['renew', false], ['harvest', true], ['idle', true]]) {
-  const context = vm.createContext({
+  const state = {
     peon: {}, harvestgrp: {},
     IsReservedHarvestPeon: () => false, IsConstructionOrder: () => false,
     GetUnitCurrentOrder: () => orders[order] ?? 0, OrderId: name => orders[name],
     IsStandardUnit: () => true, IsUnitBuying: () => false, IsUnitInGroup: () => false,
-  });
+  };
+  loadAI(state, ['IsPeonReadyToHarvest'], { files: ['Jobs/HARVEST_CHECK.eai'] });
   test(`Worker using ${order} ${expected ? 'can' : 'cannot'} be reassigned to mining`, () => {
-    assert.equal(harvestScript.runInContext(context), expected);
+    assert.equal(state.IsPeonReadyToHarvest(state.peon), expected);
   });
 }
 
@@ -141,10 +138,10 @@ function policy(overrides = {}) {
     SetPeonsRepair: enabled => { state.nativeEnabled = enabled; },
     UndeadMineRecoveryNeeded: () => false,
   });
-  const context = vm.createContext(state);
+  loadAI(state, ['UpdateRepairControl'], { files: ['Jobs/REPAIR_CONTROL.eai'], globalTypes: new Map() });
   return (changes = {}) => {
     Object.assign(state, changes);
-    script.runInContext(context);
+    state.UpdateRepairControl();
     assert.equal(state.nativeEnabled, state.repair_enabled);
     return state.nativeEnabled;
   };

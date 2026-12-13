@@ -1,8 +1,6 @@
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile, zeros } from './jass.mjs';
+import { loadAI } from './game.mjs';
+import { zeros } from './jass.mjs';
 
-const source = readFileSync(new URL('../../common.eai', import.meta.url), 'utf8');
 export function neutralGame(playerCount) {
   const unexpected = () => { throw new Error('Neutral player data was queried'); };
   const state = {
@@ -21,7 +19,7 @@ export function neutralGame(playerCount) {
     chat: {}, SetChatVar: (key, value) => { state.chat[key] = value; },
     SetChatVarR: (key, value) => { state.chat[key] = value; },
   };
-  vm.runInContext(['GetPlayerStrengthHandicap', 'GetPlayerStrength', 'GetUnexactPlayerStrength',
-    'GetUnitStrength', 'GetRace', 'GetRaceAggression', 'SetChatVarsAttack'].map(name => compile(source, name)).join('\n'), vm.createContext(state));
+  loadAI(state, ['GetPlayerStrengthHandicap', 'GetPlayerStrength', 'GetUnexactPlayerStrength',
+    'GetUnitStrength', 'GetRace', 'GetRaceAggression', 'SetChatVarsAttack']);
   return state;
 }

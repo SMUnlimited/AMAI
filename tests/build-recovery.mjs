@@ -3,8 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import vm from 'node:vm';
-import { compile } from './helpers/jass.mjs';
+import { loadAI, indexSource } from './helpers/game.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const source = read('common.eai');
@@ -18,7 +17,7 @@ const extraIds = Object.fromEntries([...new Set(extra.flatMap(row => [row[0], ro
 const expanded = source.replace(/#INCLUDETABLE[^\n]+NeededExtra[^\n]*\n[\s\S]*?#ENDINCLUDE/g,
   extra.map(([id, type, qty, needed]) =>
     `if unitid == u${id} then\ncall SetBuildDependency(t, BUILD_${type}, ${qty}, u${needed}, -1, BLOC_STD, prio + prio_n_inc)\nendif`).join('\n'));
-const script = new vm.Script(names.map(name => compile(expanded, name)).join('\n'));
+const common = indexSource('common.eai', expanded);
 
 test('Satisfied troops, research and items maintain missing infrastructure without requeueing themselves', () => {
   for (const type of [1, 2, 3]) {
@@ -187,7 +186,7 @@ test('Every staggered caller remains within ten seconds at shipped AI-count sett
       const values = [];
       for (const fraction of [0, 0.5, 1]) {
         s.GetRandomReal = (low, high) => low + (high - low) * fraction;
-        new vm.Script(call).runInContext(vm.createContext(s));
+        s.ai.evaluate(call);
         assert.ok(s.slept > 0 && s.slept <= 10, `${call}: ${s.slept}`);
         values.push(s.slept);
       }
@@ -296,7 +295,7 @@ function state(capacity = 32) {
   });
   // These scenarios use identity runtime IDs.
   for (let id = 0; id < 200; id++) s.old_id[id] = id;
-  script.runInContext(vm.createContext(s));
+  s.ai = loadAI(s, names, { common, version: 'TFT' });
   const refresh = s.RefreshNeeded;
   s.RefreshNeeded = (...args) => { s.refreshLocks.push(s.build_lock); return refresh(...args); };
   return s;

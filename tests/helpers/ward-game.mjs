@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile, expression } from './jass.mjs';
+import { loadAI } from './game.mjs';
+import { expression } from './jass.mjs';
 import { groupNatives } from './warcraft-natives.mjs';
 
 const root = new URL('../../', import.meta.url);
@@ -64,25 +64,15 @@ export function orcGame(version = 'REFORGED') {
     IssuePointOrderById: (unit, order, x, y) => { orders.push({ unit, order, x, y }); unit.order = order; return true; },
     TQAddJob() {},
   };
-  const context = vm.createContext(state);
-  const common = readFileSync(new URL('common.eai', root), 'utf8');
-  for (const name of ['IsStandardUnit', 'IsUnitBuying', 'GetHealerId', 'GetHealer', 'RequestWardRecovery', 'HealUnit']) {
-    vm.runInContext(compile(common, name), context);
-  }
-  const micro = readFileSync(new URL('Jobs/MICRO_UNITS.eai', root), 'utf8')
-    .replace(/#INCLUDETABLE[^\r\n]*StandardUnits.txt[\s\S]*?#ENDINCLUDE/g, '');
-  for (const name of ['SaveUnit', 'MicroUnitsJob']) {
-    vm.runInContext(compile(micro, name), context);
-  }
-  for (const [file, names] of [
-    ['Jobs/RESET_GUARD_POSITION.eai', ['ResetGuardPositionJob']],
-    ['Jobs/SEND_HOME.eai', ['SendHomeMoveUnitToLoc', 'SendUnitHomeJob']],
-    ['Jobs/WARD_RECOVERY.eai', ['EndWardRecovery', 'WardRecoveryJob']],
-    ['Jobs/MICRO_HERO.eai', ['ExecuteSaveHero']],
-  ]) {
-    const source = readFileSync(new URL(file, root), 'utf8');
-    for (const name of names) vm.runInContext(compile(source, name), context);
-  }
+  loadAI(state, [
+    'IsStandardUnit', 'ResetGuardPositionJob', 'SendUnitHomeJob', 'WardRecoveryJob', 'ExecuteSaveHero', 'MicroUnitsJob',
+  ], {
+    version,
+    files: ['Jobs/MICRO_UNITS.eai', 'Jobs/RESET_GUARD_POSITION.eai', 'Jobs/SEND_HOME.eai',
+      'Jobs/WARD_RECOVERY.eai', 'Jobs/MICRO_HERO.eai'],
+    prepare: (source, name, file) => file === 'Jobs/MICRO_UNITS.eai'
+      ? source.replace(/#INCLUDETABLE[^\r\n]*StandardUnits.txt[\s\S]*?#ENDINCLUDE/g, '') : source,
+  });
   function runJob(job, unit, action) {
     const index = jobs.findIndex(entry => entry.job === job && entry.unit === unit);
     if (index !== -1) jobs.splice(index, 1);
