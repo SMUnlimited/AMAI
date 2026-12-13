@@ -1,8 +1,4 @@
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile } from './jass.mjs';
-
-const source = readFileSync(new URL('../../common.eai', import.meta.url), 'utf8');
+import { loadAI } from './game.mjs';
 
 export function creepingGame() {
   const attacks = [];
@@ -34,10 +30,9 @@ export function creepingGame() {
     alli_target: null, C_Attack: 2,
     AttackMoveKillAAM: () => attacks.push('player attack'),
   };
-  vm.runInContext(['AllTrainedHeroesAtLeastLevel5', 'SingleMeleeAttackAM']
-    .map(name => compile(source, name)).join('\n'), vm.createContext(state));
+  const ai = loadAI(state, ['SingleMeleeAttackAM']);
   return {
-    state, attacks,
+    state, attacks, ai,
     trainHero(level) {
       const slot = state.hero_built.indexOf(false, 1);
       const hero = { level, alive: true };

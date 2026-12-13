@@ -1,15 +1,8 @@
 // Execute production JASS control flow with mocked Warcraft natives.
 // Checks worker eligibility and reservation lifecycles, not in-game pathing.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile } from './jass.mjs';
+import { loadAI } from './game.mjs';
 import { groupNatives } from './warcraft-natives.mjs';
-
-const root = new URL('../../', import.meta.url);
-const harvest = readFileSync(new URL('Jobs/HARVEST_CHECK.eai', root), 'utf8');
-const militia = readFileSync(new URL('Jobs/MILITIA_CHECK.eai', root), 'utf8');
-const common = readFileSync(new URL('common.eai', root), 'utf8');
 
 export function humanGame() {
   const peasants = Array.from({ length: 5 }, () => ({ callToArms: true, order: 852018 }));
@@ -36,7 +29,7 @@ export function humanGame() {
     GetMilitiaHall: () => null, GetUnitX: () => 0, GetUnitY: () => 0,
     GetUnitLoc: () => ({}), DistanceBetweenPoints_dk: () => 0,
     DistanceBetweenUnits: u => u.distance ?? 0,
-    GetLocationNonCreepStrength: () => 0, Max: Math.max,
+    GetLocationNonCreepStrength: () => 0,
     UnitAddAbility: u => { u.callToArms = true; },
     UnitRemoveAbility: u => { u.callToArms = false; },
     DisplayToAllJobDebug() {}, TQAddJob() {}, IssueImmediateOrder() {},
@@ -45,20 +38,15 @@ export function humanGame() {
     SelectNumberOfId: g => g,
     GetNearestSubGroupOfGroup: (g, location, count) => new Set([...g].slice(0, count)),
     GroupAddGroup: (target, units) => units.forEach(u => target.add(u)),
-    CopyGroup: g => new Set(g), AreUnitsOfType: () => true,
+    AreUnitsOfType: () => true,
     AddAbilityToGroup() {}, GroupImmediateOrder() {}, GroupPointOrder() {},
     DisplayToAlliesChat() {}, RemoveInjuries() {}, FromGroupAndGhoulsAM() {},
     AttackMoveKill() {}, Chat() {}, SleepInCombatAM() {}, Trace() {}, Sleep() {},
     SleepUntilTargetDeadAM() {},
   };
-  const context = vm.createContext(state);
-  for (const [source, name] of [
-    [common, 'IsTrackedTownBuilder'],
-    ...['IsConstructionOrder', 'IsReservedHarvestPeon', 'IsPeonReadyToHarvest'].map(name => [harvest, name]),
-    [militia, 'IsMilitiaAllowed'], [militia, 'MilitiaCheckJob'], [common, 'Militia_Expansion'],
-  ]) {
-    vm.runInContext(compile(source, name), context);
-  }
+  loadAI(state, ['IsPeonReadyToHarvest', 'MilitiaCheckJob', 'Militia_Expansion'], {
+    files: ['Jobs/HARVEST_CHECK.eai', 'Jobs/MILITIA_CHECK.eai'],
+  });
   return {
     peasants, state,
     canAssignGold: peasant => state.IsPeonReadyToHarvest(peasant),

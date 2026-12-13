@@ -1,15 +1,7 @@
 // Execute production JASS with mocked Warcraft natives. The mocks cannot
 // reproduce mine replacement, hidden-unit enumeration, construction or pathing.
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile } from './jass.mjs';
-import { groupNatives } from './warcraft-natives.mjs';
-
-const root = new URL('../../', import.meta.url);
-const common = readFileSync(new URL('common.eai', root), 'utf8');
-const doubles = readFileSync(new URL('Jobs/DETECT_DOUBLE_EXP.eai', root), 'utf8');
-const harvest = readFileSync(new URL('Jobs/HARVEST_CHECK.eai', root), 'utf8');
-const build = readFileSync(new URL('Jobs/BUILD_EXPANSION.eai', root), 'utf8');
+import { loadAI } from './game.mjs';
+import { groupNatives, unitNatives } from './warcraft-natives.mjs';
 
 export function expansionGame(race = 'undead') {
   const units = [];
@@ -31,16 +23,13 @@ export function expansionGame(race = 'undead') {
     current_expansion: null, shared_expansion_target: null, double_expansion_target: null,
     harvest_mines: new Set(), harvest_mine_count: 0, expansion_retry_state: new Map(),
     Player: p => p, GetPlayerId: p => p, GetHandleId: u => u?.id ?? 0,
-    GetOwningPlayer: u => u.owner, GetUnitTypeId: u => u.type,
-    UnitAlive: u => Boolean(u?.alive), IsUnitHidden: u => u.hidden,
+    ...unitNatives(units),
+    IsUnitHidden: u => u.hidden,
     IsUnitType: (u, type) => Boolean(u?.[type]), GetUnitState: (u, property) => u[property],
-    GetResourceAmount: u => u.gold, GetUnitX: u => u.x, GetUnitY: u => u.y,
+    GetResourceAmount: u => u.gold,
     DistanceBetweenUnits: (a, b) => Math.hypot(a.x - b.x, a.y - b.y),
-    IsPlayerAlly: (a, b) => a === b || b === 3,
     IsPlayerEnemy: (a, b) => a !== b && a !== 3 && b !== 3 && a !== 15 && b !== 15,
     ...groupNatives(activeGroups),
-    BlzGroupAddGroupFast: (source, target) => source.forEach(u => target.add(u)),
-    GroupEnumUnitsOfPlayer: (g, p) => units.filter(u => u.owner === p).forEach(u => g.add(u)),
     // Include lingering corpses and hidden deposits so production must filter them.
     GroupEnumUnitsInRange: (g, x, y, radius) => units.filter(u => Math.hypot(u.x - x, u.y - y) <= radius).forEach(u => g.add(u)),
     SelectNumberOfId: (g, count, id) => new Set([...g].filter(u => u.type === id).slice(0, count)),
@@ -57,17 +46,9 @@ export function expansionGame(race = 'undead') {
     RefreshHarvestPeons() {},
     PeonMineCheck: mine => { checkedMines.push(mine); return false; },
   };
-  const context = vm.createContext(state);
-  for (const name of [
-    'CopyGroup', 'IsUnitGoldMine', 'GetPlayerMineStyle', 'MineClaimPolicy', 'MineHallRelocationPolicy',
-    'GetNearestGoldMineToUnit', 'GetMineClaimantEx', 'GetMineClaimant', 'MineHallHasActiveMine',
-    'IsAlliedSharedMineHall', 'IsSharedExpansionMine', 'GetExpansionMineClaimantEx',
-    'GetExpansionMineClaimant', 'CheckExpansionTaken',
-  ]) vm.runInContext(compile(common, name), context);
-  for (const [source, names] of [[doubles, ['PreferExpansionClaimant', 'CheckDoubleExpansion']],
-    [harvest, ['RefreshHarvestMines', 'HarvestTrackedMines']], [build, ['BuildExpansionJob']]]) {
-    for (const name of names) vm.runInContext(compile(source, name), context);
-  }
+  loadAI(state, [
+    'CheckDoubleExpansion', 'CheckExpansionTaken', 'BuildExpansionJob', 'RefreshHarvestMines', 'HarvestTrackedMines',
+  ], { files: ['Jobs/DETECT_DOUBLE_EXP.eai', 'Jobs/HARVEST_CHECK.eai', 'Jobs/BUILD_EXPANSION.eai'] });
 
   function addUnit(type, properties = {}) {
     const unit = { id: units.length + 1, type, owner: 0, alive: true, hidden: false,

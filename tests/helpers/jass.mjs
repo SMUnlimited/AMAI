@@ -9,7 +9,7 @@ export const expression = value => value.replace(/\band\b/g, '&&').replace(/\bor
 
 // Pass globalTypes for tests that model integer assignments and returns.
 // Untyped scenarios retain their existing JavaScript arithmetic.
-export function compile(source, name, globalTypes) {
+export function compile(source, name, globalTypes, linkCalls) {
   const match = source.match(new RegExp('function ' + name + ' takes (.*?) returns (\\w+)([\\s\\S]*?)endfunction'));
   assert.ok(match, 'Missing production function ' + name);
   const types = new Map(globalTypes);
@@ -47,5 +47,5 @@ export function compile(source, name, globalTypes) {
     if (line.startsWith('call ')) return expression(line.slice(5)) + ';';
     throw new Error('Unsupported production JASS in ' + name + ': ' + line);
   }).join('\n');
-  return 'function ' + name + '(' + params.join(',') + ') {\n' + body + '\n}';
+  return 'function ' + name + '(' + params.join(',') + ') {\n' + (linkCalls ? linkCalls(body) : body) + '\n}';
 }

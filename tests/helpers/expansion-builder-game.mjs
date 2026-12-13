@@ -1,8 +1,4 @@
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile } from './jass.mjs';
-
-const common = readFileSync(new URL('../../common.eai', import.meta.url), 'utf8');
+import { loadAI } from './game.mjs';
 
 // Run the production builder; selection and native scans are observable boundaries.
 export function expansionBuilderGame({ mines = 1, mineCount = 32 } = {}) {
@@ -36,7 +32,7 @@ export function expansionBuilderGame({ mines = 1, mineCount = 32 } = {}) {
     TownCountDone: () => mines, CreateDebugTagLoc() {}, Trace() {},
     BuildExpa: (qty, id, priority) => builds.push({ qty, id, priority }),
   };
-  vm.runInContext(compile(common, 'ExpansionBuilder'), vm.createContext(state));
+  loadAI(state, ['ExpansionBuilder']);
   return {
     state, sites, choices, rebuildCounts, builds, scans,
     checkExpansion: () => state.ExpansionBuilder(),

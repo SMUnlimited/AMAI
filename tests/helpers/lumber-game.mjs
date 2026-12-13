@@ -1,11 +1,7 @@
 // Execute the source mine roster and manual loading with mocked Warcraft natives.
 // HarvestWood scheduling, hidden wisps and accepted unload orders need game checks.
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile } from './jass.mjs';
+import { loadAI } from './game.mjs';
 import { groupNatives } from './warcraft-natives.mjs';
-
-const source = readFileSync(new URL('../../Jobs/HARVEST_CHECK.eai', import.meta.url), 'utf8');
 
 export function lumberGame(race = 'orc', { gold = 1000, wood = 50 } = {}) {
   const mine = { id: 100, alive: true };
@@ -19,12 +15,11 @@ export function lumberGame(race = 'orc', { gold = 1000, wood = 50 } = {}) {
     racial_peon: 1, racial_militia: 0, old_id: { 1: 'worker' },
     harvest_assignments: assignments, harvestgrp: new Set(), harvest_available_peons: new Set(),
     harvest_mines: new Set([mine]), ai_player: 0, hero_built: [false, true],
-    GetGold: () => state.gold, GetWood: () => state.wood, Max: Math.max, Min: Math.min,
+    GetGold: () => state.gold, GetWood: () => state.wood,
     TownCount: () => 10, TownCountDone: () => 10, FoodSpace: () => 10,
     GetUnitTypeId: u => u.type, GetHandleId: u => u.id, GetUnitCurrentOrder: u => u.order,
     UnitAlive: u => u.alive !== false, GetResourceAmount: () => 10000, OrderId: s => s,
     ...groupNatives(),
-    CopyGroup: g => new Set(g),
     GroupEnumUnitsOfPlayer: g => workers.forEach(u => g.add(u)),
     IsPeonReadyToHarvest: u => !u.reserved && !state.harvestgrp.has(u),
     SelectByPeons: g => new Set([...g].filter(state.IsPeonReadyToHarvest)),
@@ -47,11 +42,9 @@ export function lumberGame(race = 'orc', { gold = 1000, wood = 50 } = {}) {
     },
     DisplayToAllJobDebug() {}, Trace() {}, Int2Str: String,
   };
-  const context = vm.createContext(state);
-  for (const name of ['GetHarvestGoldTarget', 'SetPeonHarvestMine', 'RefreshHarvestPeons',
-    'TakeNearestHarvestPeon', 'CountPeonsInMine', 'PeonMineCheck']) {
-    vm.runInContext(compile(source, name), context);
-  }
+  loadAI(state, ['RefreshHarvestPeons', 'PeonMineCheck'], {
+    files: ['Jobs/HARVEST_CHECK.eai'],
+  });
   return {
     state, mine, workers, orders,
     checkHarvest() { state.RefreshHarvestPeons(); return state.PeonMineCheck(mine); },

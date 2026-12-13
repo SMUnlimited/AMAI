@@ -1,25 +1,19 @@
 // Run production ghoul return jobs and allocation with Warcraft orders mocked.
 // Actual tree selection, pathing and acceptance of autoharvest need in-game checks.
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile } from './jass.mjs';
-import { groupNatives } from './warcraft-natives.mjs';
+import { loadAI } from './game.mjs';
+import { groupNatives, unitNatives } from './warcraft-natives.mjs';
 
-const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
 export function ghoulGame() {
   const units = [], orders = [], jobs = [], groups = new Set();
   const state = {
     ai_player: 0, racial_ghoul: 1, old_id: [0, 'ugho'], home_location: { x: 0, y: 0 },
     returning_ghouls: new Map(), harvesting_ghouls: 1, GHOUL_RETURN_HOME: 20, acceptsHarvest: true,
     ...groupNatives(groups),
-    GetOwningPlayer: u => u.owner, GetUnitTypeId: u => u.type,
-    UnitAlive: u => Boolean(u?.alive), GetUnitCurrentOrder: u => u.order, OrderId: order => order,
+    ...unitNatives(units),
+    OrderId: order => order,
     IsStandardUnit: u => !u.healing, IsUnitBuying: u => u.buying,
-    GetUnitLoc: u => ({ x: u.x, y: u.y }), GetLocationX: l => l.x, GetLocationY: l => l.y,
     DistanceBetweenPoints_dk: (a, b) => Math.hypot(a.x - b.x, a.y - b.y),
-    GetTimeToReachLoc: () => 1, Min: Math.min, Max: Math.max,
-    GroupEnumUnitsOfPlayer: (g, p) => units.filter(u => u.owner === p).forEach(u => g.add(u)),
-    BlzGroupAddGroupFast: (source, target) => source.forEach(u => target.add(u)),
+    GetTimeToReachLoc: () => 1,
     GetNearestSubGroupOfGroup(g, loc, count) {
       const selected = state.CreateGroup();
       [...g].sort((a, b) => Math.hypot(a.x - loc.x, a.y - loc.y) - Math.hypot(b.x - loc.x, b.y - loc.y))
@@ -32,8 +26,6 @@ export function ghoulGame() {
     LoadUnitHandle: (table, parent, child) => table.get(`unit:${parent}:${child}`) ?? null,
     SaveUnitHandle: (table, parent, child, value) => table.set(`unit:${parent}:${child}`, value),
     RemoveSavedHandle: (table, parent, child) => table.delete(`unit:${parent}:${child}`),
-    RemoveGuardPosition() {}, RecycleGuardPosition() {},
-    IssuePointOrder(u, order, x, y) { orders.push({ unit: u, order, x, y }); u.order = order; return true; },
     IssueImmediateOrder(u, order) {
       orders.push({ unit: u, order });
       if (state.acceptsHarvest) u.order = 'harvest';
@@ -41,14 +33,10 @@ export function ghoulGame() {
     },
     TQAddUnitJob: (delay, job, parameter, unit) => jobs.push({ delay, job, parameter, unit }),
   };
-  const context = vm.createContext(state);
-  const common = read('common.eai');
-  for (const name of ['CopyGroup', 'UnitHashtableSize', 'AddUnitsToHashtable', 'ReturnUnitsOfHashtable',
-    'ReturnLivingUnitsOfHashtable', 'FlushUnitHashtable', 'RemoveUnitFromHashtable']) {
-    vm.runInContext(compile(common, name), context);
-  }
-  vm.runInContext(compile(read('races.eai'), 'ReturnGhoulsToHarvest'), context);
-  vm.runInContext(compile(read('Jobs/GHOUL_RETURN_HOME.eai'), 'GhoulReturnHomeJob'), context);
+  loadAI(state, [
+    'AddUnitsToHashtable', 'ReturnLivingUnitsOfHashtable', 'UnitHashtableSize',
+    'ReturnGhoulsToHarvest', 'GhoulReturnHomeJob',
+  ], { files: ['races.eai', 'Jobs/GHOUL_RETURN_HOME.eai'] });
   return {
     state, units, orders, jobs, groups,
     addGhoul(changes = {}) {

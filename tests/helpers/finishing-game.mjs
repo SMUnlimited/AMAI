@@ -1,9 +1,4 @@
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { compile } from './jass.mjs';
 import { creepingGame } from './creeping-game.mjs';
-
-const source = readFileSync(new URL('../../common.eai', import.meta.url), 'utf8');
 
 export function finishingGame() {
   const game = creepingGame();
@@ -22,14 +17,13 @@ export function finishingGame() {
     GetRangePenalty: u => u.distance / 1400,
     GetUnitX: u => enemies.indexOf(u.owner), GetUnitY: () => 0,
     GetLocationTowerStrength: x => enemies[x].towers,
-    GetRaceAggression: () => 0, R2I: Math.trunc, Min: Math.min,
+    GetRaceAggression: () => 0, R2I: Math.trunc,
     GetRandomReal: () => 0.9,
     ChooseAttackTarget: () => null,
     Chat() {}, C_Mega: 0,
     AttackMoveKillAAM: target => { targets.push(target); game.attacks.push('player attack'); },
   });
-  vm.runInContext(['GetTargetStrength', 'GetTowerFactor', 'ChooseFinishingTarget']
-    .map(name => compile(source, name)).join('\n'), vm.createContext(game.state));
+  game.ai.load('ChooseFinishingTarget');
   game.trainHero(2).xp = 200;
   return {
     ...game, targets,
