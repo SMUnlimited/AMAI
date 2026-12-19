@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## Unreleased
 
+## 3.8.1 - 2026-12-19
+
 ### Added
 
 - Injured heroes with Consecration can now use it to heal themselves when recovering at home.
