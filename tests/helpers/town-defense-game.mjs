@@ -46,7 +46,8 @@ export function townDefenseGame(version) {
     GetUnitLoc: u => location(state.GetUnitX(u), state.GetUnitY(u)),
     UnitAlive: u => Boolean(u?.alive), IsUnitVisible: u => u.visible,
     IsUnitInvisibleAM: u => Boolean(u.invisible), GetUnitCurrentOrder: u => u.order,
-    OrderId: name => name, IsStandardUnit: () => true, IsUnitBuying: () => false,
+    OrderId: name => name, IsUnitBuying: () => false,
+    unit_rescueing: new Set(), unit_zepplin_move: new Set(),
     BlzGroupAddGroupFast: (from, to) => { for (const u of from) to.add(u); },
     IsPlayerAlly: (a, b) => a === b || (alliances.has(a) && alliances.has(b)),
     IsPlayerEnemy: (a, b) => a !== b && !(alliances.has(a) && alliances.has(b)),
@@ -78,7 +79,8 @@ export function townDefenseGame(version) {
   state.town_intruder_confirmed = Array(8192).fill(false);
   state.town_tower_progress = Array(8192).fill(false);
   state.max_value_town = -1;
-  for (const name of ['UpdateTownThreat', 'IsArmyUnit', 'TrackArmy', 'CopyTown', 'RetreatControlJob']) game.ai.load(name);
+  delete state.IsStandardUnit;
+  for (const name of ['IsStandardUnit', 'UpdateTownThreat', 'IsArmyUnit', 'TrackArmy', 'CopyTown', 'RetreatControlJob']) game.ai.load(name);
   function addTown({ x = 0, y = 0, owner = 0 } = {}) {
     const num = state.town_num++;
     alliances.add(owner);
@@ -94,6 +96,15 @@ export function townDefenseGame(version) {
   const hall = addTown();
   return {
     state, units, captains, orders, locations, hall, addTown,
+    threatenExpansion() {
+      addTown({ x: 8000 });
+      state.army_num = 2;
+      state.army_owner[1] = 1;
+      state.army_strength[1] = 6;
+      state.army_loc[1] = location(8000, 0);
+      state.army_future[1] = location(8000, 0);
+      state.UpdateTownThreat();
+    },
     addWorker: options => addUnit('PEASANT', { owner: 1, peon: true, level: 1, food: 1, ...options }),
     addTower: options => addUnit('ORC_WATCH_TOWER', { owner: 1, structure: true, ...options }),
     addAncient: options => addUnit('ANCIENT_WAR', { owner: 1, structure: true, ancient: true, melee: true, ...options }),

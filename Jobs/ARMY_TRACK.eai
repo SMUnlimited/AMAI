@@ -540,6 +540,31 @@ function CanRecallToTown takes integer num, real threshold, real strength return
   return town_count[num] > 0 and town_threat[num] > 0 and town_threat[num] <= strength and (town_threat[num] > threshold or town_tower_progress[num])
 endfunction
 
+// Returners leave normal army tracking. Count them for defense without
+// counting units detached during this tracking pass twice.
+function ReturningDefenseStrength takes nothing returns real
+  local group g = CreateGroup()
+  local unit u = null
+  local real strength = 0
+  local integer scanned = 0
+  call GroupEnumUnitsOfPlayer(g, ai_player, null)
+  loop
+    set u = FirstOfGroup(g)
+    exitwhen u == null
+    call GroupRemoveUnit(g, u)
+    if IsUnitInGroup(u, unit_retreating) and not IsUnitInGroup(u, in_army_group) and GetUnitTypeId(u) != 0 and UnitAlive(u) and GetOwningPlayer(u) == ai_player and IsAvailableForRetreat(u) and not IsUnitBuying(u) then
+      set strength = strength + GetUnitStrength(u)
+    endif
+    set scanned = scanned + 1
+    if ModuloInteger(scanned, 64) == 0 then
+      call Sleep(0.05)
+    endif
+  endloop
+  call DestroyGroup(g)
+  set g = null
+  return strength
+endfunction
+
 function UpdateTownThreat takes nothing returns nothing
   local integer i = 0
   local real accepted_threat_level = LinearInterpolation(atl_time_start, atl_time_end, atl_time_start_val, atl_time_end_val, TimerGetElapsed(tq_timer)) * LinearInterpolation(atl_enemy_start, atl_enemy_end, atl_enemy_start_mult, atl_enemy_end_mult, c_enemy_total)
@@ -553,7 +578,13 @@ function UpdateTownThreat takes nothing returns nothing
   local real dx = 0
   local real dy = 0
   if main_army >= 0 and main_army < army_num then
-    set playerthreat = ApplyFleeStrengthModifier(distance_threat_mult * army_strength[main_army] / Pow(full_threat_distance, distance_threat_exponent), false)
+    set playerthreat = army_strength[main_army]
+  endif
+  if town_threatened then
+    set playerthreat = playerthreat + ReturningDefenseStrength()
+  endif
+  if playerthreat > 0 then
+    set playerthreat = ApplyFleeStrengthModifier(distance_threat_mult * playerthreat / Pow(RMax(full_threat_distance, 1.0), distance_threat_exponent), false)
   endif
   set next_most_threatened_player_town = -1
   set next_most_threatened_town = -1

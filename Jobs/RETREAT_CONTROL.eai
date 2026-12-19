@@ -75,12 +75,17 @@ function AssistCaptainRetreat takes boolean fighting_retreat returns nothing
   loop
     set u = FirstOfGroup(g)
     exitwhen u == null
-    if GetUnitTypeId(u) != 0 and UnitAlive(u) and GetOwningPlayer(u) == ai_player and IsStandardUnit(u) and not IsUnitBuying(u) and not IsUnitType(u, UNIT_TYPE_PEON) and not IsUnitType(u, UNIT_TYPE_STRUCTURE) and not IsUnitHidden(u) and not IsUnitLoaded(u) then
+    if GetUnitTypeId(u) != 0 and UnitAlive(u) and GetOwningPlayer(u) == ai_player and IsAvailableForRetreat(u) and not IsUnitBuying(u) and not IsUnitType(u, UNIT_TYPE_PEON) and not IsUnitType(u, UNIT_TYPE_STRUCTURE) and not IsUnitHidden(u) and not IsUnitLoaded(u) then
       set order = GetUnitCurrentOrder(u)
       if (order == 0 or order == OrderId("attack") or order == OrderId("attackground") or order == OrderId("move") or order == OrderId("smart") or order == OrderId("patrol") or order == OrderId("stop") or order == OrderId("holdposition")) and DistanceBetweenPoints_dk(GetUnitLoc(u), captain_home) > 1200 then
         // Reserve a queued return check before taking ownership, so a full queue
         // cannot leave a unit detached with nobody responsible for restoring it.
-        if TQAddUnitJob(2, RETREAT_HOME, 0, u) then
+        if IsUnitInGroup(u, unit_retreating) then
+          // Redirect existing returners without reserving another job.
+          if LoadReal(retreat_moves, GetHandleId(u), 2) != GetLocationX(captain_home) or LoadReal(retreat_moves, GetHandleId(u), 3) != GetLocationY(captain_home) then
+            call MoveRetreatUnitHome(u)
+          endif
+        elseif TQAddUnitJob(2, RETREAT_HOME, 0, u) then
           call RemoveGuardPosition(u)
           call GroupAddUnit(unit_retreating, u)
           call SaveReal(retreat_moves, GetHandleId(u), 4, ai_time)

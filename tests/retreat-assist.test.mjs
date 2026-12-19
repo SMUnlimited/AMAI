@@ -172,6 +172,25 @@ describe('Captain retreat assistance', () => {
 });
 
 describe('Recalling troops during town defense', () => {
+  it('redirects marching defenders on the next defense pass before their queued checks run', () => {
+    const game = transitGame();
+    game.state.town_threatened = true;
+    let waits = 0;
+
+    game.defendTown(() => {
+      if (++waits === 1) {
+        game.unitOrders.length = 0;
+        game.state.captain_home = game.state.Location(8000, 0);
+      } else {
+        assert.deepEqual(game.unitOrders.map(order => order.x), [8000, 8000]);
+        game.state.town_threatened = false;
+      }
+    });
+
+    assert.equal(game.returnJobs.length, 2);
+    assert.equal(game.unitOrders.length, 2);
+  });
+
   it('Given a threat already cleared before defense starts, when the loop exits immediately, then troops are assisted before native recall', () => {
     const game = transitGame();
     game.state.CaptainGoHome = () => {

@@ -3,6 +3,37 @@ import { describe, it } from 'node:test';
 import { townDefenseGame } from './helpers/town-defense-game.mjs';
 
 for (const version of ['ROC', 'TFT', 'REFORGED']) describe(version + ' credible town defense', () => {
+  it('keeps defending the expansion when all four soldiers leave army tracking to return', () => {
+    const game = townDefenseGame(version);
+    game.threatenExpansion();
+    assert.equal(game.state.most_threatened_town, 1);
+    for (let i = 0; i < 4; i++) {
+      const soldier = game.addSoldier({ owner: 0 });
+      game.state.unit_retreating.add(soldier);
+      assert.equal(game.state.IsArmyUnit(soldier, 0), false);
+    }
+    game.state.main_army = -1;
+
+    game.checkTown(5);
+
+    assert.equal(game.state.town_threatened, true);
+    assert.deepEqual(game.captains.get(1), { x: 8000, y: 0 });
+  });
+
+  it('falls back when a returning soldier already counted in the remaining army cannot tip the balance', () => {
+    const game = townDefenseGame(version);
+    game.threatenExpansion();
+    game.state.army_strength[0] = 5;
+    const soldier = game.addSoldier({ owner: 0 });
+    game.state.in_army_group.add(soldier);
+    game.state.unit_retreating.add(soldier);
+
+    game.checkTown(5);
+
+    assert.equal(game.state.town_threatened, false);
+    assert.deepEqual(game.captains.get(1), { x: 0, y: 0 });
+  });
+
   it('Given visible invulnerable pathing probes, when they linger near town, then defenders ignore them and army tracking rejects them', () => {
     const game = townDefenseGame(version);
     const worker = game.addWorker();
