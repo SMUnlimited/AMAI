@@ -5,6 +5,23 @@ import { describe, it } from 'node:test';
 import { heroGame } from './helpers/hero-shopping-game.mjs';
 
 describe('SendHome ability research', () => {
+  it('Given an injured hero with Consecration, when sent home, then it casts Consecration on itself', () => {
+    const game = heroGame();
+    game.state.shop_unit = null;
+    game.hero.mana = 100;
+    game.giveAbility('AHcr');
+    game.state.IssueTargetOrder = (unit, order, target) => {
+      assert.equal(unit, game.hero);
+      assert.equal(target, game.hero);
+      game.effects.push(order);
+    };
+
+    game.sendHome();
+
+    assert.deepEqual(game.effects, ['remove-guard', 'consecration']);
+    assert.equal(game.unitJobs.at(-1).job, game.state.SEND_HOME);
+  });
+
   it('Given an injured ghoul with unresearched Cannibalize and a corpse, when sent home, then it never moves to the corpse or eats', () => {
     const game = heroGame();
     game.hero.type = 'ghoul';
