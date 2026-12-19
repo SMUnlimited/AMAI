@@ -4,6 +4,16 @@ import { describe, it } from 'node:test';
 import { townGame } from './helpers/town-game.mjs';
 
 describe('Production order safety', () => {
+  it('still warns when a direct production order has ID zero', () => {
+    const game = townGame();
+    game.state.debugging = 1;
+
+    game.build(0, 1, -1);
+
+    assert.deepEqual(game.state.messages, ['Warning - AI attempted to build an invalid unit (AMAI ID 0).']);
+    assert.deepEqual(game.production, []);
+  });
+
   it('warns all players about an invalid unit ID in any active debug mode', () => {
     const game = townGame();
     game.state.debugging = 2;

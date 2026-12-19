@@ -102,6 +102,7 @@ export function adaptiveGame({ version = 'REFORGED', race = 'Human', tier = 2, f
       return true;
     },
     Trace: line => logs.push(line),
+    messages: [], DisplayToAll: message => state.messages.push(message),
     ApplyTrans: key => translations.get(key) ?? key,
     GetObjectName: id => records.get(id)?.[0] ?? '',
     GetStrategyReport: () => 'My strategy.',

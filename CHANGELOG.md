@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Fixed
 
+- Maps without a matching mercenary or dragon no longer trigger false invalid-unit warnings in debug mode. TFT Night Elves now request their rush mercenary as a unit instead of an upgrade.
 - The AI now skips production orders with missing or out-of-range IDs or zero units to setproduce to avoid a crash (#232).
 - The AI now counts troops already returning to defend an expansion when deciding whether it can hold the town. If the defense moves to another town, troops on the way update their orders sooner.
 - Army movement predictions now follow actual movement, and distant troops and towers contribute less to town threats. This reduces unnecessary recalls from attacks while preserving responses to nearby enemy armies and tower rushes.

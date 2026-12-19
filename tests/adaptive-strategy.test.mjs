@@ -6,13 +6,24 @@ import { adaptiveGame } from './helpers/adaptive-strategy-game.mjs';
 for (const version of ['REFORGED', 'TFT']) {
   describe(version + ' counter allocation', () => {
     for (const race of ['Human', 'Orc', 'Undead', 'Elf']) {
+      it(race + ' opens without invalid unit warnings on a map with no mercenary camp', () => {
+        const game = adaptiveGame({ version, race, tier: 1 });
+        game.state.debugging = 1;
+
+        game.registerRaceCounters();
+
+        assert.deepEqual(game.state.messages, []);
+      });
+
       it('Given ' + race + ' at tier two, when its source counter registrations run, then eligible anti-air units receive bounded targets', () => {
         const game = adaptiveGame({ version, race });
+        game.state.debugging = 1;
         game.state.chatting = true;
         game.threat('air', 20);
 
         game.registerRaceCounters();
 
+        assert.deepEqual(game.state.messages, []);
         assert.ok(game.targets().length > 0);
         assert.ok(game.targets().length <= 2);
         assert.equal(game.state.GetCurrentDynamicReport(), ' ' + game.state.chat_dynamic_counter + ' air');
@@ -23,6 +34,28 @@ for (const version of ['REFORGED', 'TFT']) {
         }
       });
     }
+
+    it('still warns when a strategy passes zero directly to BuildUnit', () => {
+      const game = adaptiveGame({ version });
+      game.state.debugging = 1;
+
+      game.state.BuildUnit(1, 0, 65);
+
+      assert.deepEqual(game.state.messages, ['Warning - AI attempted to build an invalid unit (AMAI ID 0).']);
+      assert.deepEqual(game.queue(), []);
+    });
+
+    it('queues the available ranged mercenary even when the camp has no healer', () => {
+      const game = adaptiveGame({ version, race: 'Human', tier: 1 });
+      game.state.debugging = 1;
+      game.state.neutral_available[0] = true;
+      game.state.merc_range = game.id('DARK_TROLL_BERSERKER');
+
+      game.registerRaceCounters();
+
+      assert.deepEqual(game.state.messages, []);
+      assert.ok(game.queue().some(order => order.name === 'DARK_TROLL_BERSERKER'));
+    });
 
     it('Given two existing riflemen and spare food, when air counters are requested, then production adds to the existing force', () => {
       const game = adaptiveGame({ version });
