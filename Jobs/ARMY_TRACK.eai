@@ -168,13 +168,12 @@ function TrackArmy takes integer num returns boolean
   set army_loc[num] = Location(GetLocationX(l), GetLocationY(l))
   call RemoveLocation(army_future[num])
   call RemoveLocation(l)
-  set l = GetSumLoc_kd(army_loc[num], GetMultipleLoc(army_dir[num], army_future_mult)) // This just sets a point in direction we want
-  set army_future[num] = GetProjectedLoc(army_loc[num], l, GetRandomReal(full_threat_distance, no_threat_distance)) // Fixed location in direction army is going
+  // Project measured movement, bounded by the threat radius. Stationary armies stay put.
+  set army_future[num] = GetProjectedLoc(army_loc[num], army_dir[num], RMin(GetLengthOfLoc(army_dir[num]) * army_future_mult, no_threat_distance))
   
  // if army_strength[num] != 0 then
    // call PingMinimap(GetLocationX(l), GetLocationY(l), 4)
  // endif
-  call RemoveLocation(l)   
   set l = null
   
   return true
@@ -456,7 +455,6 @@ function UpdateSpecificTownThreat takes integer num returns nothing
   local real dist = 0
   local real threat = 0
   local real max_threat = 0
-  local location loc = null
   local real x = 0
   local real y = 0
   local real dx = 0
@@ -474,8 +472,7 @@ function UpdateSpecificTownThreat takes integer num returns nothing
   
   set x = GetLocationX(town_loc[num])
   set y = GetLocationY(town_loc[num])
-  set loc = Location(0,0)
-  set town_strength = GetLocationTowerStrength(x, y, ver_tower_check_radius) * 2 // Detect any tower rush events
+  set town_strength = GetLocationTowerStrengthEx(x, y, ver_tower_check_radius, full_threat_distance) * 2 // Nearby tower rushes
   if IsPlayerAlly(Player(town_owner[num]), ai_player) then
     call UpdateTownIntrusion(num)
     if town_intruder_confirmed[num] then
@@ -487,21 +484,17 @@ function UpdateSpecificTownThreat takes integer num returns nothing
     if army_owner[i] != town_owner[num] and Player(army_owner[i]) != ai_player then
       set dx = x - GetLocationX(army_future[i])
       set dy = y - GetLocationY(army_future[i])
-      set dist = RMax(SquareRoot(dx * dx + dy * dy), full_threat_distance) // Future loc
+      set dist = SquareRoot(dx * dx + dy * dy) // Future loc
       set dx = x - GetLocationX(army_loc[i])
       set dy = y - GetLocationY(army_loc[i])
       set current_dist = SquareRoot(dx * dx + dy * dy)
-      call MoveLocation(loc, dx, dy)
-      if current_dist < GetLengthOfLoc(army_dir[i]) and RAbs(GetAngleBetweenLocs(army_dir[i], loc)) <= 0.4 then // Current loc
-        set dist = full_threat_distance
-      else
-        set dist = RMin(dist, current_dist)
-      endif
-      if dist <= no_threat_distance then
+      if current_dist < no_threat_distance then
+        set dist = RMax(RMin(dist, current_dist), RMax(full_threat_distance, 1.0))
         //call DisplayToAll("Threat Dist:" + Real2Str(dist))
         //call DisplayToAll("Threat strength:" + Real2Str(army_strength[i]))
         //call DisplayToAll("Threat divisor:" + Real2Str(Pow(dist, distance_threat_exponent)))
-        set threat = distance_threat_mult * army_strength[i] / Pow(dist, distance_threat_exponent)
+        // Even an approaching army must be close enough to merit recalling our forces.
+        set threat = distance_threat_mult * army_strength[i] / Pow(dist, distance_threat_exponent) * LinearInterpolation(full_threat_distance, no_threat_distance, 1.0, 0.0, current_dist)
         //call DisplayToAll("Threat:" + Real2Str(Pow(dist, distance_threat_exponent)))
         if IsPlayerAlly(Player(town_owner[num]), Player(army_owner[i])) and Player(army_owner[i]) != ai_player then
           set town_strength = town_strength - (threat*0.3) // Only ally units reduce threat so should protect own towns over allies, but in some situations ally units enough to protect town
@@ -519,8 +512,6 @@ function UpdateSpecificTownThreat takes integer num returns nothing
       call Sleep(0.01)
     endif
   endloop
-  call RemoveLocation(loc)
-  set loc = null
   set town_threat[num] = town_strength
   set town_threat_army[num] = threat_army
   if Player(town_owner[num]) == ai_player then

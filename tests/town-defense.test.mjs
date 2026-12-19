@@ -123,7 +123,7 @@ for (const version of ['ROC', 'TFT', 'REFORGED']) describe(version + ' credible 
     assert.equal(game.state.town_intruder[0], null);
     assert.equal(game.state.town_tower_progress[0], false);
     assert.equal(game.state.town_threatened, false);
-    assert.equal(game.state.town_threat[0], 3);
+    assert.equal(game.state.town_threat[0], 3 * 0.9);
   });
 
   it('Given six attacking workers, when the same local threat is confirmed, then their pressure recalls a capable army', () => {
@@ -350,9 +350,76 @@ for (const version of ['ROC', 'TFT', 'REFORGED']) describe(version + ' credible 
     game.checkTown(0);
 
     assert.equal(game.state.town_threatened, true);
-    assert.equal(game.state.town_threat[0], 20 * 540 / Math.pow(500, 0.8));
+    assert.equal(game.state.town_threat[0], 20 * 540 / Math.pow(1000, 0.8));
     assert.deepEqual(game.captains.get(2), { x: 500, y: 0 });
     assert.deepEqual(game.captains.get(1), { x: 0, y: 0 });
+  });
+
+  it('Given a stationary army at the edge of town detection, when tracked, then it stays in place and does not interrupt the attack', () => {
+    const game = townDefenseGame(version);
+    game.state.no_threat_distance = 2000;
+    const soldier = game.addSoldier({ x: 1900, level: 20, food: 20 });
+    game.state.army_owner[1] = 1;
+    game.state.army_loc[1] = game.state.Location(1900, 0);
+    game.state.army_dir[1] = game.state.Location(0, 0);
+    game.state.army_future[1] = game.state.Location(1900, 0);
+    game.state.army_group[1] = new Set([soldier]);
+    game.state.army_num = 2;
+
+    game.trackArmy(1);
+    game.checkTown(0);
+
+    assert.deepEqual(game.state.army_future[1], { x: 1900, y: 0 });
+    assert.ok(game.state.town_threat[0] > 0 && game.state.town_threat[0] < 10);
+    assert.equal(game.state.town_threatened, false);
+  });
+
+  it('Given an army approaching from outside detection range, when tracked, then its projected position alone cannot recall the assault', () => {
+    const game = townDefenseGame(version);
+    game.state.no_threat_distance = 2000;
+    const soldier = game.addSoldier({ x: 2500, level: 20, food: 20 });
+    game.state.army_owner[1] = 1;
+    game.state.army_loc[1] = game.state.Location(3000, 0);
+    game.state.army_dir[1] = game.state.Location(0, 0);
+    game.state.army_future[1] = game.state.Location(3000, 0);
+    game.state.army_group[1] = new Set([soldier]);
+    game.state.army_num = 2;
+
+    game.trackArmy(1);
+    game.checkTown(0);
+
+    assert.deepEqual(game.state.army_future[1], { x: 1000, y: 0 });
+    assert.equal(game.state.town_threat[0], 0);
+    assert.equal(game.state.town_threatened, false);
+  });
+
+  it('Given an army approaching within detection range, when tracked, then the nearby threat recalls the assault', () => {
+    const game = townDefenseGame(version);
+    game.state.no_threat_distance = 2000;
+    const soldier = game.addSoldier({ x: 1500, level: 20, food: 20 });
+    game.state.army_owner[1] = 1;
+    game.state.army_loc[1] = game.state.Location(1700, 0);
+    game.state.army_dir[1] = game.state.Location(0, 0);
+    game.state.army_future[1] = game.state.Location(1700, 0);
+    game.state.army_group[1] = new Set([soldier]);
+    game.state.army_num = 2;
+
+    game.trackArmy(1);
+    game.checkTown(0);
+
+    assert.deepEqual(game.state.army_future[1], { x: 900, y: 0 });
+    assert.ok(game.state.town_threat[0] > 10);
+    assert.equal(game.state.town_threatened, true);
+  });
+
+  it('Given completed enemy towers at the edge of town, when evaluated, then they do not recall the assault', () => {
+    const game = townDefenseGame(version);
+    for (let i = 0; i < 4; i++) game.addTower({ x: 1900 });
+
+    game.checkTown(0);
+
+    assert.ok(game.state.town_threat[0] > 0 && game.state.town_threat[0] < 10);
+    assert.equal(game.state.town_threatened, false);
   });
 
   it('Given an intruder lost during a staggered scan, when evaluation resumes, then the dead candidate supplies no target or strength', () => {

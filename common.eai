@@ -6406,22 +6406,34 @@ function GetLocationEnemyStrength takes real x, real y, real radius, boolean onl
 endfunction
 
 //============================================================================
-function GetLocationTowerStrength takes real x, real y, real radius returns real
+function GetLocationTowerStrengthEx takes real x, real y, real radius, real full_radius returns real
   local group g = CreateGroup()
   local unit u = null
   local real sum = 0
+  local real dx = 0
+  local real dy = 0
+  local real weight = 1.0
   call GroupEnumUnitsInRange(g,x,y,radius,null)
   loop
     set u = FirstOfGroup(g)
     exitwhen u == null
     if IsPlayerEnemy(ai_player, GetOwningPlayer(u)) and IsUnitTower(u) and UnitAlive(u) and not IsUnitHidden(u) then
-      set sum = sum + GetUnitStrength(u)
+      if full_radius < radius then
+        set dx = GetUnitX(u) - x
+        set dy = GetUnitY(u) - y
+        set weight = LinearInterpolation(full_radius, radius, 1.0, 0.0, SquareRoot(dx * dx + dy * dy))
+      endif
+      set sum = sum + GetUnitStrength(u) * weight
     endif
     call GroupRemoveUnit(g,u)
   endloop
   call DestroyGroup(g)
   set g = null
   return sum
+endfunction
+
+function GetLocationTowerStrength takes real x, real y, real radius returns real
+  return GetLocationTowerStrengthEx(x, y, radius, radius)
 endfunction
 
 function GetLocationStrength takes real x, real y, real radius returns real
