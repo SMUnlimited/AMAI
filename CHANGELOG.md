@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Fixed
 
+- The AI now skips production orders with missing or out-of-range IDs or zero units to setproduce to avoid a crash (#232).
 - The AI now counts troops already returning to defend an expansion when deciding whether it can hold the town. If the defense moves to another town, troops on the way update their orders sooner.
 - Army movement predictions now follow actual movement, and distant troops and towers contribute less to town threats. This reduces unnecessary recalls from attacks while preserving responses to nearby enemy armies and tower rushes.
 - The AI skips depleted or removed gold mines when choosing an expansion and no longer reuses outdated rebuild sites after losing a target.

@@ -3,6 +3,79 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { townGame } from './helpers/town-game.mjs';
 
+describe('Production order safety', () => {
+  it('warns all players about an invalid unit ID in any active debug mode', () => {
+    const game = townGame();
+    game.state.debugging = 2;
+
+    game.build(-1, 1, -1);
+
+    assert.deepEqual(game.state.messages, ['Warning - AI attempted to build an invalid unit (AMAI ID -1).']);
+  });
+
+  it('rejects an out-of-range request before looking up the unit', () => {
+    const game = townGame();
+
+    const result = game.build(game.state.OBJECT_NUM + 1, 1, -1);
+
+    assert.equal(result, game.state.CANNOT_BUILD);
+    assert.deepEqual(game.production, []);
+    assert.deepEqual(game.state.messages, []);
+  });
+
+  it('keeps a building with a missing raw ID out of the queue', () => {
+    const { state, ids } = townGame();
+    state.debugging = 1;
+    state.old_id[ids.farm] = 0;
+
+    const accepted = state.SetBuildAllAMCore(state.BUILD_UNIT, 1, ids.farm, -1, state.BLOC_STD, 95);
+
+    assert.equal(accepted, false);
+    assert.equal(state.build_length, 0);
+    assert.deepEqual(state.messages, [`Warning - AI attempted to build an invalid unit (AMAI ID ${ids.farm}).`]);
+  });
+
+  it('skips a direct order with a missing raw ID without reserving gold', () => {
+    const game = townGame();
+    game.state.old_id[game.ids.farm] = 0;
+    const gold = game.state.total_gold;
+
+    const result = game.build(game.ids.farm, 1, -1);
+
+    assert.equal(result, game.state.CANNOT_BUILD);
+    assert.equal(game.state.total_gold, gold);
+    assert.deepEqual(game.production, []);
+  });
+
+  it('skips an empty training order when no hall is free', () => {
+    const game = townGame('human');
+    game.state.debugging = 1;
+
+    const result = game.build(game.ids.worker, 1, -1);
+
+    assert.equal(result, game.state.CANNOT_BUILD);
+    assert.deepEqual(game.production, []);
+    assert.deepEqual(game.state.messages, []);
+  });
+
+  it('trains a peasant when a hall is free', () => {
+    const game = townGame('human');
+    game.state.build_free[game.ids.hall] = 1;
+
+    game.build(game.ids.worker, 1, -1);
+
+    assert.deepEqual(game.production, [{ qty: 1, raw: 'hpea', town: -1 }]);
+  });
+
+  it('still requests a scout tower when no town is specified', () => {
+    const game = townGame('human');
+
+    game.build(game.ids.farm, 1, -1);
+
+    assert.deepEqual(game.production, [{ qty: 1, raw: 'hwtw', town: -1 }]);
+  });
+});
+
 describe('Special building placement after losing the starting town', () => {
   it('Given a destroyed main hall and a surviving expansion, when a front tower is ordered, then it builds at the expansion despite cached starting front points', () => {
     const game = townGame('orc');

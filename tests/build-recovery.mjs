@@ -257,7 +257,7 @@ function state(capacity = 32) {
     build_length: 0, t_build_length: 0, building_length: 0, build_lock: true,
     prio_q_inc: 2, prio_n_inc: 10, prio_t_inc: 1, ai_time: 10,
     gold_buffer: 0, wood_buffer: 0, ver_food_limit: 100, water_expansion_list_length: 0,
-    campaign_ai: true, tier: 1, OBJECT_NUM: 1000, slept: 0, refreshLocks: [],
+    campaign_ai: true, debugging: 0, tier: 1, OBJECT_NUM: 1000, slept: 0, refreshLocks: [],
     player_defeated: false, build_array_reset_time: 100, sleep_multiplier: 1,
     counts: zeros(), upgrades: zeros(), items: zeros(), results: zeros(),
     zeros, Max: Math.max, Min: Math.min, RMax: Math.max, RMin: Math.min,
